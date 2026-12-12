@@ -292,7 +292,7 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
               <table className="w-full min-w-[1080px] text-xs">
                 <thead>
                   <tr className="text-slate-400 border-b border-white/10 bg-[#0B1222]">
-                    <th className="sticky left-0 z-10 bg-[#0B1222] py-3 px-4 text-left font-medium border-r border-white/10 min-w-[205px]">
+                    <th className="py-3 px-4 text-left font-medium min-w-[205px]">
                       Mevki · Oyuncu
                     </th>
                     <th className="py-3 px-3 text-left font-medium">Kulüp</th>
@@ -314,8 +314,8 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
                   {marketPlayers.map((p) => {
                     const c = p.clubId ? state.clubs[p.clubId] : null;
                     return (
-                      <tr key={p.id} className="group hover:bg-white/[0.03]">
-                        <td className="sticky left-0 z-10 bg-[#0F172A] group-hover:bg-[#131d35] py-3 px-4 border-r border-white/10">
+                      <tr key={p.id} className="hover:bg-white/[0.03]">
+                        <td className="py-3 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-2.5">
                             <span className={`font-bold w-8 shrink-0 ${positionTextColor(p.position)}`}>
                               {formatPositionTr(p.position)}
@@ -324,10 +324,10 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
                               onClick={() => onSelectPlayer(p)}
                               className="text-left hover:text-emerald-400 cursor-pointer min-w-0"
                             >
-                              <div className="font-semibold text-white truncate max-w-[140px]">
+                              <div className="font-semibold text-white">
                                 {p.name}
                               </div>
-                              <div className="text-[11px] text-slate-400 truncate">{p.nationality}</div>
+                              <div className="text-[11px] text-slate-400">{p.nationality}</div>
                             </button>
                           </div>
                         </td>
@@ -504,7 +504,7 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
             <table className="w-full min-w-[900px] text-xs">
               <thead>
                 <tr className="text-slate-400 border-b border-white/10 bg-[#0B1222]">
-                  <th className="sticky left-0 z-10 bg-[#0B1222] py-3 px-4 text-left font-medium border-r border-white/10 min-w-[200px]">
+                  <th className="py-3 px-4 text-left font-medium min-w-[200px]">
                     Mevki · Oyuncu
                   </th>
                   <th className="py-3 px-3 text-center font-medium">Yaş</th>
@@ -520,15 +520,15 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
                 {ownPlayers.map((p) => {
                   const quickOffer = Math.round((p.marketValue * 0.9) / 50_000) * 50_000;
                   return (
-                    <tr key={p.id} className="group hover:bg-white/[0.03]">
-                      <td className="sticky left-0 z-10 bg-[#0F172A] group-hover:bg-[#131d35] py-3 px-4 border-r border-white/10">
+                    <tr key={p.id} className="hover:bg-white/[0.03]">
+                      <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-2.5">
                           <span className={`font-bold w-8 shrink-0 ${positionTextColor(p.position)}`}>
                             {formatPositionTr(p.position)}
                           </span>
                           <button
                             onClick={() => onSelectPlayer(p)}
-                            className="font-semibold text-white hover:text-emerald-400 text-left cursor-pointer truncate max-w-[140px]"
+                            className="font-semibold text-white hover:text-emerald-400 text-left cursor-pointer"
                           >
                             {p.name}
                           </button>

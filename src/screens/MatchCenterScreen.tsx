@@ -8,6 +8,7 @@ import {
   performLiveSubstitution,
   stepMatchMinute,
 } from '../engine/matchEngine';
+import { getDueCupMatchForUser, resolveCupTieBreaker } from '../engine/seasonEngine';
 import { CareerState, Fixture, ScreenId } from '../types/game';
 import { ClubCrest } from '../components/ClubCrest';
 import { formatPositionTr } from '../utils/format';
@@ -24,13 +25,16 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
   onNavigate,
 }) => {
   const isSeasonComplete = state.currentWeek > state.totalWeeks;
-  const fixture = !isSeasonComplete
+  const dueCupMatch = getDueCupMatchForUser(state);
+  const leagueFixture = !isSeasonComplete
     ? state.fixtures.find(
         (f) =>
           f.week === state.currentWeek &&
           (f.homeClubId === state.userClubId || f.awayClubId === state.userClubId)
       )
     : undefined;
+  const fixture = dueCupMatch ?? leagueFixture;
+  const isCupMatch = Boolean(fixture?.competition && fixture.competition !== 'league');
 
   const [session, setSession] = useState<LiveMatchSession | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -101,7 +105,10 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
 
   const handleFinalizeWeek = () => {
     if (!session || !session.isFinished) return;
-    const finalized = finalizeMatchSession(session, fixture, state.players);
+    let finalized = finalizeMatchSession(session, fixture, state.players);
+    if (isCupMatch) {
+      finalized = resolveCupTieBreaker(finalized, state.clubs);
+    }
     onCompleteWeek(finalized);
   };
 
@@ -167,8 +174,9 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
       : session.awayTactics
     : userClub.tactics;
 
-  const finalizedPreview =
+  const rawFinalized =
     session && session.isFinished ? finalizeMatchSession(session, fixture, state.players) : null;
+  const finalizedPreview = rawFinalized && isCupMatch ? resolveCupTieBreaker(rawFinalized, state.clubs) : rawFinalized;
   const motmPlayer = finalizedPreview?.manOfTheMatchId
     ? state.players[finalizedPreview.manOfTheMatchId]
     : undefined;
@@ -178,7 +186,15 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
       {/* Scoreboard Header */}
       <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-6">
         <div className="text-center text-xs text-slate-400 mb-4">
-          {state.seasonLabel} Türkiye Süper Lig · {fixture.week}. Hafta · {homeClub.stadium}
+          {isCupMatch ? (
+            <span className="text-amber-300 font-semibold">
+              {state.seasonLabel} {fixture.cupRoundLabel} · Tek Maç Eleme · {homeClub.stadium}
+            </span>
+          ) : (
+            <span>
+              {state.seasonLabel} Türkiye Süper Lig · {fixture.week}. Hafta · {homeClub.stadium}
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-3 items-center gap-4 max-w-3xl mx-auto">
@@ -194,11 +210,15 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
             <div className="font-mono-num text-4xl sm:text-5xl font-extrabold text-white tracking-tight bg-[#080d1a] px-5 py-2 rounded-2xl border border-white/10">
               {session ? `${session.homeGoals} - ${session.awayGoals}` : '0 - 0'}
             </div>
-            <div className="font-mono-num text-xs font-semibold text-emerald-400 mt-2">
+            <div className="font-mono-num text-xs font-semibold text-emerald-400 mt-2 text-center">
               {!session
-                ? 'Maç Öncesi'
+                ? isCupMatch
+                  ? 'Kupa Maçı Öncesi'
+                  : 'Maç Öncesi'
                 : session.isFinished
-                ? "Maç Sonu (90')"
+                ? finalizedPreview?.penaltyScore
+                  ? `Maç Sonu (${finalizedPreview.penaltyScore} · ${state.clubs[finalizedPreview.penaltiesWinnerClubId ?? '']?.shortName})`
+                  : "Maç Sonu (90')"
                 : `${session.minute}' Canlı`}
             </div>
           </div>
@@ -289,7 +309,7 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
               className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Haftayı Kaydet ve İlerle</span>
+              <span>{isCupMatch ? 'Kupa Maçını Kaydet ve İlerle' : 'Haftayı Kaydet ve İlerle'}</span>
             </button>
           )}
         </div>

@@ -1,9 +1,10 @@
 import React from 'react';
-import { Play, Users, Shield, ArrowRightLeft, Newspaper, Wallet, Award, RefreshCw } from 'lucide-react';
+import { Play, Users, Shield, ArrowRightLeft, Newspaper, Wallet, Award, RefreshCw, Briefcase, Trophy } from 'lucide-react';
 import { CareerState, LeagueStandingRow, ScreenId } from '../types/game';
 import { ClubCrest } from '../components/ClubCrest';
 import { formatMoney } from '../utils/format';
 import { calculateTeamStrength } from '../engine/matchEngine';
+import { getDueCupMatchForUser } from '../engine/seasonEngine';
 
 interface HomeScreenProps {
   state: CareerState;
@@ -11,6 +12,7 @@ interface HomeScreenProps {
   onNavigate: (screen: ScreenId) => void;
   onOpenIncomingOffers: () => void;
   onStartNextSeason: () => void;
+  onAcceptManagerOffer: (offerId: string) => void;
   onSyncOpenData: () => void;
   syncStatus: string | null;
 }
@@ -21,6 +23,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onNavigate,
   onOpenIncomingOffers,
   onStartNextSeason,
+  onAcceptManagerOffer,
   onSyncOpenData,
   syncStatus,
 }) => {
@@ -30,11 +33,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const strength = calculateTeamStrength(club, state.players);
 
   const isSeasonComplete = state.currentWeek > state.totalWeeks;
-  const nextFixture = !isSeasonComplete
+  const dueCupMatch = getDueCupMatchForUser(state);
+  const leagueFixture = !isSeasonComplete
     ? state.fixtures.find(
         (f) => f.week === state.currentWeek && (f.homeClubId === club.id || f.awayClubId === club.id)
       )
     : undefined;
+  const nextFixture = dueCupMatch ?? leagueFixture;
+  const isCupNext = Boolean(dueCupMatch);
 
   const oppClub = nextFixture
     ? state.clubs[nextFixture.homeClubId === club.id ? nextFixture.awayClubId : nextFixture.homeClubId]
@@ -47,6 +53,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const activeIncomingOffers = (state.incomingOffers ?? []).filter(
     (o) => state.players[o.playerId]?.clubId === club.id && state.clubs[o.buyingClubId]
   );
+  const managerJobOffers = (state.managerJobOffers ?? []).filter((o) => state.clubs[o.clubId]);
 
   return (
     <div className="space-y-6">
@@ -130,22 +137,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <div className="flex items-center gap-3">
                 <ClubCrest club={oppClub} size={40} />
                 <div>
-                  <div className="text-[11px] text-slate-400">
-                    {nextFixture.homeClubId === club.id ? 'İç Saha Maçı' : 'Deplasman Maçı'}
+                  <div className={`text-[11px] font-semibold ${isCupNext ? 'text-amber-300' : 'text-slate-400'}`}>
+                    {isCupNext
+                      ? nextFixture.cupRoundLabel
+                      : nextFixture.homeClubId === club.id
+                      ? 'İç Saha Maçı'
+                      : 'Deplasman Maçı'}
                   </div>
                   <div className="font-semibold text-white text-sm">{oppClub.name}</div>
                   <div className="text-[11px] text-slate-400">
-                    {state.currentWeek}. Hafta · {nextFixture.homeClubId === club.id ? club.stadium : oppClub.stadium}
+                    {isCupNext ? 'Tek Maç Eleme' : `${state.currentWeek}. Hafta`} ·{' '}
+                    {nextFixture.homeClubId === club.id ? club.stadium : oppClub.stadium}
                   </div>
                 </div>
               </div>
               <button
                 onClick={() => onNavigate('match-center')}
                 disabled={state.isSacked}
-                className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+                className={`px-5 py-3 rounded-xl text-white text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50 ${
+                  isCupNext ? 'bg-amber-600 hover:bg-amber-500' : 'bg-emerald-600 hover:bg-emerald-500'
+                }`}
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>Maç Merkezine Git</span>
+                <span>{isCupNext ? 'Kupa Maçına Çık' : 'Maç Merkezine Git'}</span>
               </button>
             </div>
           ) : (
@@ -161,12 +175,76 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 <Award className="w-4 h-4" />
-                <span>Yeni Sezona Geç</span>
+                <span>Mevcut Kulüple Devam Et</span>
               </button>
             </div>
           )}
         </div>
       </div>
+
+      {/* Year-End Manager Job Offers from Other Clubs */}
+      {(isSeasonComplete || state.isSacked) && managerJobOffers.length > 0 && (
+        <div className="rounded-2xl bg-[#0F172A] border border-emerald-500/35 p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2.5">
+              <Briefcase className="w-5 h-5 text-emerald-400" />
+              <div>
+                <h2 className="font-display text-2xl font-bold text-white">
+                  Diğer Takımlardan Teknik Direktörlük Teklifleri
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Sezon başarınıza göre diğer Süper Lig kulüpleri yeni sezonda takımın başına geçmenizi istiyor.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {managerJobOffers.map((offer) => {
+              const targetClub = state.clubs[offer.clubId];
+              return (
+                <div
+                  key={offer.id}
+                  className="rounded-xl bg-[#080d1a] border border-white/10 p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-3">
+                      <ClubCrest club={targetClub} size={42} />
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold text-emerald-400">
+                          {offer.prestigeLabel}
+                        </div>
+                        <div className="font-display text-xl font-bold text-white truncate">
+                          {targetClub.name}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-300 leading-relaxed">{offer.reason}</p>
+                    <div className="text-xs text-slate-400 space-y-1 pt-1 border-t border-white/5">
+                      <div>
+                        Transfer Bütçesi:{' '}
+                        <span className="font-mono-num font-bold text-emerald-400">
+                          {formatMoney(offer.offeredTransferBudget)}
+                        </span>
+                      </div>
+                      <div>
+                        Hedef: <span className="text-white">{offer.seasonObjective}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => onAcceptManagerOffer(offer.id)}
+                    className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Trophy className="w-3.5 h-3.5" />
+                    <span>Teklifi Kabul Et ve Takıma Geç</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 4 Key KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

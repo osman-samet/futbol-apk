@@ -85,3 +85,15 @@ export function deleteSaveSlot(slotId: string): SaveSlotSummary[] {
   }
   return next;
 }
+
+export function clearAllSaveData(): SaveSlotSummary[] {
+  try {
+    localStorage.removeItem(ACTIVE_SAVE_KEY);
+    localStorage.removeItem(SLOTS_KEY);
+    localStorage.removeItem('fm2026_active_career_v1');
+    localStorage.removeItem('fm2026_save_slots_v1');
+  } catch {
+    // Ignore
+  }
+  return [];
+}

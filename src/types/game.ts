@@ -160,10 +160,18 @@ export interface MatchPlayerRating {
   redCard: boolean;
 }
 
+export type CompetitionType = 'league' | 'turkish_cup' | 'super_cup';
+
 export interface Fixture {
   id: string;
   leagueId: string;
   week: number;
+  competition?: CompetitionType;
+  cupRound?: number;
+  cupRoundLabel?: string;
+  scheduledAfterWeek?: number;
+  penaltiesWinnerClubId?: string;
+  penaltyScore?: string;
   homeClubId: string;
   awayClubId: string;
   played: boolean;
@@ -240,6 +248,22 @@ export interface IncomingTransferOffer {
   week: number;
 }
 
+export interface ManagerJobOffer {
+  id: string;
+  clubId: string;
+  offeredTransferBudget: number;
+  seasonObjective: string;
+  prestigeLabel: string;
+  reason: string;
+}
+
+export interface TrophyRecord {
+  seasonLabel: string;
+  competition: 'Süper Lig' | 'Türkiye Kupası' | 'TFF Süper Kupa';
+  clubId: string;
+  clubName: string;
+}
+
 export interface CareerState {
   saveId: string;
   managerName: string;
@@ -252,10 +276,13 @@ export interface CareerState {
   clubs: Record<string, Club>;
   players: Record<string, Player>;
   fixtures: Fixture[];
+  cupFixtures?: Fixture[];
   news: NewsItem[];
   finances: FinanceRecord[];
   history: SeasonHistoryEntry[];
+  trophies?: TrophyRecord[];
   incomingOffers?: IncomingTransferOffer[];
+  managerJobOffers?: ManagerJobOffer[];
   isSacked: boolean;
   lastSavedAt: string;
   dataSourceUpdatedAt?: string;

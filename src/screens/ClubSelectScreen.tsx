@@ -10,6 +10,7 @@ interface ClubSelectScreenProps {
   onStartCareer: (clubId: string, managerName: string) => void;
   onLoadSaveSlot: (slot: SaveSlotSummary) => void;
   onDeleteSaveSlot: (slotId: string) => void;
+  onClearAllSaves: () => void;
 }
 
 export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
@@ -17,6 +18,7 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
   onStartCareer,
   onLoadSaveSlot,
   onDeleteSaveSlot,
+  onClearAllSaves,
 }) => {
   const initialData = useMemo(() => buildInitialSuperLigData(), []);
   const clubList = useMemo(
@@ -30,6 +32,7 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
   const [selectedId, setSelectedId] = useState<string>(clubList[0].id);
   const [managerName, setManagerName] = useState<string>('Teknik Direktör');
   const [search, setSearch] = useState('');
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const selectedClub = initialData.clubs[selectedId];
   const selectedOvr = getClubOverall(selectedClub, initialData.players);
@@ -61,10 +64,9 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
         <div className="absolute inset-0 max-w-7xl mx-auto px-4 sm:px-6 flex flex-col justify-end pb-6">
           <div className="flex items-center gap-3 mb-2">
             <img
-              src="/src/assets/images/fm_crest_emblem_1797107052830.jpg"
+              src="/icon.svg"
               alt="Futbol Menajeri 2026"
-              referrerPolicy="no-referrer"
-              className="w-11 h-11 rounded-xl border border-white/15 object-cover"
+              className="w-12 h-12 rounded-xl border border-emerald-500/30 object-cover bg-[#080d1a]"
             />
             <div>
               <div className="text-xs text-emerald-400 font-semibold tracking-wide">
@@ -85,9 +87,38 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
         {/* Saved Careers */}
         {saveSlots.length > 0 && (
           <section className="space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-white">
-              <FolderOpen className="w-4 h-4 text-emerald-400" />
-              <h2>Kayıtlı Kariyerlere Devam Et</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <FolderOpen className="w-4 h-4 text-emerald-400" />
+                <h2>Kayıtlı Kariyerlere Devam Et</h2>
+              </div>
+              {!confirmClearAll ? (
+                <button
+                  onClick={() => setConfirmClearAll(true)}
+                  className="px-3 py-1.5 rounded-lg bg-[#0F172A] hover:bg-rose-500/15 border border-white/10 hover:border-rose-500/30 text-xs text-slate-300 hover:text-rose-300 cursor-pointer"
+                >
+                  Tüm Kayıtları Sıfırla
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-rose-300">Tüm kayıtlar silinsin mi?</span>
+                  <button
+                    onClick={() => {
+                      onClearAllSaves();
+                      setConfirmClearAll(false);
+                    }}
+                    className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer"
+                  >
+                    Evet, Sıfırla
+                  </button>
+                  <button
+                    onClick={() => setConfirmClearAll(false)}
+                    className="px-2.5 py-1 rounded bg-slate-800 text-slate-300 cursor-pointer"
+                  >
+                    Vazgeç
+                  </button>
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {saveSlots.map((slot) => {

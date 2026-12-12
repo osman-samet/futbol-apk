@@ -14,16 +14,21 @@ import {
   X,
   LogOut,
   WifiOff,
+  RotateCcw,
 } from 'lucide-react';
 import { ClubCrest } from './components/ClubCrest';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { autoSelectLineup } from './data/superLig2025_26';
 import {
+  acceptManagerJobOffer,
+  advanceCupMatch,
   advanceMatchweek,
   computeStandings,
   createNewCareer,
+  createSeasonCupFixtures,
   generateOfferForOwnPlayer,
+  getDueCupMatchForUser,
   negotiateIncomingOffer,
   startNextSeason,
 } from './engine/seasonEngine';
@@ -41,6 +46,7 @@ import { TransferMarketScreen } from './screens/TransferMarketScreen';
 import { syncSuperLigMetadataFromOpenSource } from './services/dataSync';
 import {
   clearActiveCareer,
+  clearAllSaveData,
   deleteSaveSlot,
   getSaveSlots,
   loadActiveCareer,
@@ -70,13 +76,24 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export default function App() {
-  const [career, setCareer] = useState<CareerState | null>(() => loadActiveCareer());
+  const [career, setCareer] = useState<CareerState | null>(() => {
+    const loaded = loadActiveCareer();
+    if (!loaded) return null;
+    if (!loaded.cupFixtures || loaded.cupFixtures.length === 0) {
+      return {
+        ...loaded,
+        cupFixtures: createSeasonCupFixtures(loaded.clubs, loaded.leagueId, loaded.seasonNumber),
+      };
+    }
+    return loaded;
+  });
   const [screen, setScreen] = useState<ScreenId>(() => (loadActiveCareer() ? 'home' : 'club-select'));
   const [saveSlots, setSaveSlots] = useState<SaveSlotSummary[]>(() => getSaveSlots());
   const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
   const [transferTarget, setTransferTarget] = useState<Player | null>(null);
   const [transferTab, setTransferTab] = useState<'market' | 'offers' | 'sell'>('market');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -127,6 +144,25 @@ export default function App() {
     setCareer(null);
     setScreen('club-select');
     setMobileMenuOpen(false);
+    setResetModalOpen(false);
+  };
+
+  const handleRestartCurrentClub = () => {
+    if (!career) return;
+    const fresh = createNewCareer(career.userClubId, career.managerName);
+    setCareer(fresh);
+    saveActiveCareer(fresh);
+    setScreen('home');
+    setMobileMenuOpen(false);
+    setResetModalOpen(false);
+  };
+
+  const handleClearAllSaves = () => {
+    setSaveSlots(clearAllSaveData());
+    setCareer(null);
+    setScreen('club-select');
+    setMobileMenuOpen(false);
+    setResetModalOpen(false);
   };
 
   if (!career || screen === 'club-select') {
@@ -136,6 +172,7 @@ export default function App() {
         onStartCareer={handleStartCareer}
         onLoadSaveSlot={handleLoadSaveSlot}
         onDeleteSaveSlot={handleDeleteSaveSlot}
+        onClearAllSaves={handleClearAllSaves}
       />
     );
   }
@@ -145,6 +182,7 @@ export default function App() {
   const incomingOfferCount = (career.incomingOffers ?? []).filter(
     (o) => career.players[o.playerId]?.clubId === career.userClubId
   ).length;
+  const dueCupMatch = getDueCupMatchForUser(career);
 
   const updateLineup = (startingXIIds: string[], benchIds: string[]) => {
     setCareer((prev) => {
@@ -182,6 +220,9 @@ export default function App() {
   const handleCompleteWeek = (playedUserFixture: Fixture) => {
     setCareer((prev) => {
       if (!prev) return prev;
+      if (playedUserFixture.competition && playedUserFixture.competition !== 'league') {
+        return advanceCupMatch(prev, playedUserFixture);
+      }
       return advanceMatchweek(prev, playedUserFixture);
     });
     setScreen('home');
@@ -192,6 +233,14 @@ export default function App() {
       if (!prev) return prev;
       return startNextSeason(prev);
     });
+  };
+
+  const handleAcceptManagerOffer = (offerId: string) => {
+    setCareer((prev) => {
+      if (!prev) return prev;
+      return acceptManagerJobOffer(prev, offerId);
+    });
+    setScreen('home');
   };
 
   const handleExecuteTransfer = (
@@ -675,8 +724,15 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-white/10 space-y-2">
+        <div className="p-3 border-t border-white/10 space-y-1.5">
           <PWAInstallButton />
+          <button
+            onClick={() => setResetModalOpen(true)}
+            className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs text-amber-300 hover:bg-amber-500/10 cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>Başa Dön & Sıfırla</span>
+          </button>
           <button
             onClick={handleLeaveToClubSelect}
             className="w-full flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs text-slate-400 hover:text-white hover:bg-white/5 cursor-pointer"
@@ -691,7 +747,12 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-6">
         {/* Clean 3-Zone Top Bar */}
         <header className="sticky top-0 z-30 h-14 bg-[#080d1a]/90 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/icon.svg"
+              alt="Futbol Menajeri 2026"
+              className="w-7 h-7 rounded-lg border border-emerald-500/30 shrink-0"
+            />
             <span className="font-display text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
               FUTBOL MENAJERİ 2026
             </span>
@@ -721,9 +782,15 @@ export default function App() {
             )}
             <button
               onClick={() => navigate('match-center')}
-              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              className={`px-3.5 py-1.5 rounded-lg text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                dueCupMatch ? 'bg-amber-600 hover:bg-amber-500' : 'bg-emerald-600 hover:bg-emerald-500'
+              }`}
             >
-              {career.currentWeek <= career.totalWeeks ? `${career.currentWeek}. Hafta Maçı` : 'Sezon Sonu'}
+              {dueCupMatch
+                ? 'Kupa Maçı'
+                : career.currentWeek <= career.totalWeeks
+                ? `${career.currentWeek}. Hafta Maçı`
+                : 'Sezon Sonu'}
             </button>
             <button
               onClick={() => setMobileMenuOpen(true)}
@@ -747,6 +814,7 @@ export default function App() {
                 navigate('transfers');
               }}
               onStartNextSeason={handleStartNextSeason}
+              onAcceptManagerOffer={handleAcceptManagerOffer}
               onSyncOpenData={handleSyncOpenData}
               syncStatus={syncStatus}
             />
@@ -879,14 +947,90 @@ export default function App() {
                 );
               })}
             </div>
-            <div className="pt-3 border-t border-white/10 space-y-2">
+            <div className="pt-3 border-t border-white/10 space-y-1.5">
               <PWAInstallButton />
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setResetModalOpen(true);
+                }}
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs text-amber-300 hover:bg-amber-500/10 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Başa Dön & Sıfırla</span>
+              </button>
               <button
                 onClick={handleLeaveToClubSelect}
                 className="w-full flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs text-rose-300 hover:bg-rose-500/10 cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
                 <span>Kulüp Seçimine Dön</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reset / Başa Dön Modal */}
+      {resetModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          onClick={() => setResetModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[#0F172A] border border-white/15 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="font-display text-2xl font-bold text-white">Başa Dön & Sıfırla</h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  Kariyerinizi sıfırlama şeklini seçin.
+                </p>
+              </div>
+              <button
+                onClick={() => setResetModalOpen(false)}
+                className="p-2 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                onClick={handleRestartCurrentClub}
+                className="w-full p-3.5 rounded-xl bg-[#162033] hover:bg-slate-800 border border-white/10 text-left cursor-pointer"
+              >
+                <div className="text-sm font-semibold text-white">
+                  {userClub.name} ile 1. Haftadan Sıfırla
+                </div>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  Aynı takımla yeni sezon fikstürü ve başlangıç kadrosuyla sıfırdan başlar.
+                </div>
+              </button>
+
+              <button
+                onClick={handleLeaveToClubSelect}
+                className="w-full p-3.5 rounded-xl bg-[#162033] hover:bg-slate-800 border border-white/10 text-left cursor-pointer"
+              >
+                <div className="text-sm font-semibold text-emerald-400">
+                  Kulüp Seçimine Başa Dön
+                </div>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  Mevcut aktif oturumu kapatır, kayıtlı slotlar korunur ve yeni kulüp seçersiniz.
+                </div>
+              </button>
+
+              <button
+                onClick={handleClearAllSaves}
+                className="w-full p-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-left cursor-pointer"
+              >
+                <div className="text-sm font-semibold text-rose-300">
+                  Tüm Kayıtları Sil & Sıfırla
+                </div>
+                <div className="text-xs text-rose-200/75 mt-0.5">
+                  Aktif kariyeri ve tüm kayıtlı slotları kalıcı olarak temizleyip başa döner.
+                </div>
               </button>
             </div>
           </div>
