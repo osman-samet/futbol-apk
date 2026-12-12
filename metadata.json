@@ -1,0 +1,8 @@
+{
+  "name": "Futbol Menajeri 2026",
+  "description": "Türkiye Süper Lig odaklı, çevrimdışı kariyer modlu, canlı maç simülasyonlu ve transfer sistemli profesyonel futbol menajerlik oyunu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
