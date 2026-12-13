@@ -448,10 +448,15 @@ export function advanceMatchweek(
     };
   });
 
-  // Ensure AI clubs pick valid lineups for the week
+  // Ensure AI clubs pick valid lineups for the week (single O(P) pass instead of 74x full scans)
+  const playersByClub: Record<string, Player[]> = {};
+  for (const p of Object.values(nextPlayers)) {
+    if (!p.clubId) continue;
+    (playersByClub[p.clubId] ??= []).push(p);
+  }
   Object.values(nextClubs).forEach((c) => {
     if (c.id !== state.userClubId) {
-      const clubPs = Object.values(nextPlayers).filter((p) => p.clubId === c.id);
+      const clubPs = playersByClub[c.id] ?? [];
       const { startingXIIds, benchIds } = autoSelectLineup(clubPs, c.tactics.formation);
       nextClubs[c.id] = { ...c, startingXIIds, benchIds };
     }
@@ -469,7 +474,14 @@ export function advanceMatchweek(
       simulatedWeekFixtures.push(f);
       return f;
     }
-    const sim = simulateFullMatch(f, nextClubs[f.homeClubId], nextClubs[f.awayClubId], nextPlayers);
+    const isAiOnly = f.homeClubId !== state.userClubId && f.awayClubId !== state.userClubId;
+    const sim = simulateFullMatch(
+      f,
+      nextClubs[f.homeClubId],
+      nextClubs[f.awayClubId],
+      nextPlayers,
+      isAiOnly
+    );
     simulatedWeekFixtures.push(sim);
     return sim;
   });
@@ -487,9 +499,10 @@ export function advanceMatchweek(
 
   // Weekly wages & sponsor income for user club
   const userClub = nextClubs[state.userClubId];
-  const userWageTotal = Object.values(nextPlayers)
-    .filter((p) => p.clubId === state.userClubId)
-    .reduce((acc, p) => acc + p.wage, 0);
+  const userWageTotal = (playersByClub[state.userClubId] ?? []).reduce(
+    (acc, p) => acc + p.wage,
+    0
+  );
 
   const weeklyNet = userClub.weeklySponsorIncome - userWageTotal;
   const newFinances: FinanceRecord[] = [
@@ -606,7 +619,13 @@ export function advanceMatchweek(
       const extraSimBatch: Fixture[] = [];
       finalFixtures = finalFixtures.map((f) => {
         if (f.week !== extraW || f.played) return f;
-        const sim = simulateFullMatch(f, nextClubs[f.homeClubId], nextClubs[f.awayClubId], nextPlayers);
+        const sim = simulateFullMatch(
+          f,
+          nextClubs[f.homeClubId],
+          nextClubs[f.awayClubId],
+          nextPlayers,
+          true
+        );
         extraSimBatch.push(sim);
         return sim;
       });
@@ -624,6 +643,11 @@ export function advanceMatchweek(
       }
     }
   }
+
+  // Strip heavy transient playerRatings from stored league fixtures once stats are committed
+  finalFixtures = finalFixtures.map((f) =>
+    f.played && f.playerRatings ? { ...f, playerRatings: undefined } : f
+  );
 
   // If season just ended (final week) or manager got sacked, award trophies & generate year-end manager job offers
   let nextTrophies = [...(state.trophies ?? [])];
@@ -1107,30 +1131,38 @@ function simulateAiClubTransfers(
   if (attempts === 0) return { clubs: nextClubs, players: nextPlayers, transferNews };
 
   const aiClubs = Object.values(nextClubs).filter((c) => c.id !== userClubId);
+  const clubCounts: Record<string, number> = {};
+  const allPlayerList = Object.values(nextPlayers);
+  for (const p of allPlayerList) {
+    if (p.clubId) {
+      clubCounts[p.clubId] = (clubCounts[p.clubId] ?? 0) + 1;
+    }
+  }
 
   for (let i = 0; i < attempts; i++) {
-    const buyers = aiClubs
-      .filter((c) => {
-        const count = Object.values(nextPlayers).filter((p) => p.clubId === c.id).length;
-        return count < 26 && c.transferBudget >= 250_000;
-      })
-      .sort(() => Math.random() - 0.5);
+    const eligibleBuyers = aiClubs.filter(
+      (c) => (clubCounts[c.id] ?? 0) < 26 && c.transferBudget >= 250_000
+    );
+    if (eligibleBuyers.length === 0) break;
+    const buyer = eligibleBuyers[Math.floor(Math.random() * eligibleBuyers.length)];
 
-    if (buyers.length === 0) break;
-    const buyer = buyers[0];
-
-    // Pick candidate: either free agent or non-user club player within buyer's budget
-    const candidates = Object.values(nextPlayers).filter((p) => {
-      if (p.clubId === buyer.id || p.clubId === userClubId) return false;
-      if (p.injuryWeeks > 0) return false;
-      if (p.clubId === null) return p.overall >= 58;
-      const sellerCount = Object.values(nextPlayers).filter((sp) => sp.clubId === p.clubId).length;
-      if (sellerCount <= 17) return false;
-      const seller = nextClubs[p.clubId];
-      if (!seller) return false;
-      const maxFee = p.marketValue * (p.isTransferListed ? 0.9 : 1.1);
-      return maxFee <= buyer.transferBudget * 0.85 && p.overall >= 58 && buyer.reputation >= seller.reputation - 14;
-    });
+    // Pick candidate: either free agent or non-user club player within buyer's budget in O(P)
+    const candidates: Player[] = [];
+    for (const p of allPlayerList) {
+      const cur = nextPlayers[p.id];
+      if (!cur || cur.clubId === buyer.id || cur.clubId === userClubId || cur.injuryWeeks > 0) continue;
+      if (cur.clubId === null) {
+        if (cur.overall >= 58) candidates.push(cur);
+        continue;
+      }
+      if ((clubCounts[cur.clubId] ?? 0) <= 17) continue;
+      const seller = nextClubs[cur.clubId];
+      if (!seller) continue;
+      const maxFee = cur.marketValue * (cur.isTransferListed ? 0.9 : 1.1);
+      if (maxFee <= buyer.transferBudget * 0.85 && cur.overall >= 58 && buyer.reputation >= seller.reputation - 14) {
+        candidates.push(cur);
+      }
+    }
 
     if (candidates.length === 0) continue;
 
@@ -1159,6 +1191,10 @@ function simulateAiClubTransfers(
       contractYears: Math.max(2, target.contractYears),
       morale: Math.min(95, target.morale + 6),
     };
+    clubCounts[buyer.id] = (clubCounts[buyer.id] ?? 0) + 1;
+    if (seller) {
+      clubCounts[seller.id] = Math.max(0, (clubCounts[seller.id] ?? 0) - 1);
+    }
 
     const buyerRoster = Object.values(nextPlayers).filter((p) => p.clubId === buyer.id);
     const buyerLineup = autoSelectLineup(buyerRoster, buyer.tactics.formation);
@@ -1613,7 +1649,8 @@ function runCupBatch(state: CareerState, targetRound: number, targetAfterWeek: n
     } else if (f.played) {
       resolved = resolveCupTieBreaker(f, nextClubs);
     } else {
-      const sim = simulateFullMatch(f, nextClubs[f.homeClubId], nextClubs[f.awayClubId], nextPlayers);
+      const isAiOnly = f.homeClubId !== state.userClubId && f.awayClubId !== state.userClubId;
+      const sim = simulateFullMatch(f, nextClubs[f.homeClubId], nextClubs[f.awayClubId], nextPlayers, isAiOnly);
       resolved = resolveCupTieBreaker(sim, nextClubs);
     }
     completedBatch.push(resolved);
@@ -1738,11 +1775,15 @@ function runCupBatch(state: CareerState, targetRound: number, targetAfterWeek: n
     );
   }
 
+  const compactCupFixtures = [...updatedCupFixtures, ...drawnNextFixtures].map((f) =>
+    f.played && f.playerRatings ? { ...f, playerRatings: undefined } : f
+  );
+
   return {
     ...state,
     clubs: nextClubs,
     players: nextPlayers,
-    cupFixtures: [...updatedCupFixtures, ...drawnNextFixtures],
+    cupFixtures: compactCupFixtures,
     trophies: newTrophies,
     news: [...newNews, ...state.news].slice(0, 60),
     finances: [...newFinances, ...state.finances].slice(0, 100),

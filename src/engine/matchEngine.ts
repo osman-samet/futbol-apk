@@ -149,15 +149,19 @@ export function createLiveMatchSession(
   const stamina: Record<string, number> = {};
   const playerRatings: Record<string, number> = {};
 
-  [...homeClub.startingXIIds, ...homeClub.benchIds, ...awayClub.startingXIIds, ...awayClub.benchIds].forEach(
-    (pid) => {
-      const p = players[pid];
-      if (p) {
-        stamina[pid] = p.condition;
-        playerRatings[pid] = 6.3;
-      }
+  [...homeClub.startingXIIds, ...awayClub.startingXIIds].forEach((pid) => {
+    const p = players[pid];
+    if (p) {
+      stamina[pid] = p.condition;
+      playerRatings[pid] = 6.3;
     }
-  );
+  });
+  [...homeClub.benchIds, ...awayClub.benchIds].forEach((pid) => {
+    const p = players[pid];
+    if (p) {
+      stamina[pid] = p.condition;
+    }
+  });
 
   const homeFillRatio = 0.62 + (homeClub.fanSatisfaction / 100) * 0.35;
   const attendance = Math.min(
@@ -418,78 +422,83 @@ export function commitLiveUserSubstitutions(
   };
 }
 
-function maybeAISubstitution(
+function maybeAISubstitutionMut(
   session: LiveMatchSession,
   isHome: boolean,
   club: Club,
   players: Record<string, Player>
-): LiveMatchSession {
+): void {
   const subsUsed = isHome ? session.homeSubsUsed : session.awaySubsUsed;
-  if (subsUsed >= 4 || session.minute < 58) return session;
-  if (Math.random() > 0.12) return session;
+  if (subsUsed >= 4 || session.minute < 58) return;
+  if (Math.random() > 0.12) return;
 
   const lineup = isHome ? session.homeLineup : session.awayLineup;
   const bench = isHome ? session.homeBench : session.awayBench;
-  if (bench.length === 0) return session;
+  if (bench.length === 0) return;
 
-  // Find most tired outfield player
   let tiredId: string | null = null;
   let lowestCond = 78;
-  lineup.forEach((id, idx) => {
-    if (idx === 0 || session.redCards.has(id)) return;
+  for (let idx = 1; idx < lineup.length; idx++) {
+    const id = lineup[idx];
+    if (session.redCards.has(id)) continue;
     const c = session.stamina[id] ?? 80;
     if (c < lowestCond) {
       lowestCond = c;
       tiredId = id;
     }
-  });
-  if (!tiredId) return session;
+  }
+  if (!tiredId) return;
 
   const outPlayer = players[tiredId];
-  const candidate =
-    bench
-      .map((id) => players[id])
-      .filter((p) => p && p.position !== 'GK' && !session.subbedOutIds.has(p.id))
-      .sort((a, b) => {
-        const aMatch = a.position === outPlayer?.position ? 8 : 0;
-        const bMatch = b.position === outPlayer?.position ? 8 : 0;
-        return b.overall + bMatch - (a.overall + aMatch);
-      })[0] ?? null;
+  let bestCandidate: Player | null = null;
+  let bestScore = -1;
+  for (const id of bench) {
+    const p = players[id];
+    if (!p || p.position === 'GK' || session.subbedOutIds.has(p.id)) continue;
+    const score = p.overall + (p.position === outPlayer?.position ? 8 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestCandidate = p;
+    }
+  }
+  if (!bestCandidate) return;
 
-  if (!candidate) return session;
-  return performLiveSubstitution(session, club.id, tiredId, candidate.id, players);
+  const outIdx = lineup.indexOf(tiredId);
+  const inIdx = bench.indexOf(bestCandidate.id);
+  if (outIdx === -1 || inIdx === -1 || session.subbedOutIds.has(tiredId)) return;
+
+  lineup[outIdx] = bestCandidate.id;
+  bench[inIdx] = tiredId;
+  session.subbedOutIds.add(tiredId);
+  if (isHome) session.homeSubsUsed += 1;
+  else session.awaySubsUsed += 1;
+  session.playerRatings[bestCandidate.id] = session.playerRatings[bestCandidate.id] ?? 6.3;
+  session.events.push({
+    id: `ev_sub_${session.minute}_${bestCandidate.id}`,
+    minute: Math.max(1, session.minute),
+    type: 'substitution',
+    clubId: club.id,
+    playerId: tiredId,
+    subInPlayerId: bestCandidate.id,
+    text: `Oyuncu değişikliği (${isHome ? 'Ev Sahibi' : 'Deplasman'}): ${outPlayer?.name ?? 'Oyuncu'} çıktı, ${bestCandidate.name} oyuna girdi.`,
+  });
 }
 
-export function stepMatchMinute(
-  rawPrev: LiveMatchSession,
+function stepMatchMinuteMut(
+  session: LiveMatchSession,
   homeClub: Club,
   awayClub: Club,
   players: Record<string, Player>,
-  userClubId?: string
-): LiveMatchSession {
-  if (rawPrev.isFinished) return rawPrev;
-  const prev = rawPrev.userWindowBaseline ? commitLiveUserSubstitutions(rawPrev, players) : rawPrev;
-
-  let session: LiveMatchSession = {
-    ...prev,
-    redCards: new Set(prev.redCards),
-    injuredIds: new Set(prev.injuredIds),
-    subbedOutIds: new Set(prev.subbedOutIds),
-    pendingSubOutIds: new Set(prev.pendingSubOutIds),
-    stamina: { ...prev.stamina },
-    yellowCards: { ...prev.yellowCards },
-    playerGoals: { ...prev.playerGoals },
-    playerAssists: { ...prev.playerAssists },
-    playerRatings: { ...prev.playerRatings },
-    events: [...prev.events],
-    stats: { ...prev.stats },
-  };
+  userClubId?: string,
+  isHalftimeRecoverySkip = false
+): void {
+  if (session.isFinished) return;
 
   session.minute += 1;
   const m = session.minute;
 
   // Halftime
-  if (m === 46 && !prev.isHalftimePause) {
+  if (m === 46 && !isHalftimeRecoverySkip) {
     // Minor stamina recovery at HT
     Object.keys(session.stamina).forEach((pid) => {
       session.stamina[pid] = Math.min(100, session.stamina[pid] + 4);
@@ -729,10 +738,10 @@ export function stepMatchMinute(
 
   // AI substitutions for AI-controlled sides
   if (homeClub.id !== userClubId) {
-    session = maybeAISubstitution(session, true, homeClub, players);
+    maybeAISubstitutionMut(session, true, homeClub, players);
   }
   if (awayClub.id !== userClubId) {
-    session = maybeAISubstitution(session, false, awayClub, players);
+    maybeAISubstitutionMut(session, false, awayClub, players);
   }
 
   // Fulltime at minute 90
@@ -763,7 +772,38 @@ export function stepMatchMinute(
       text: `Maç sona erdi! ${homeClub.name} ${session.homeGoals} - ${session.awayGoals} ${awayClub.name}`,
     });
   }
+}
 
+export function stepMatchMinute(
+  rawPrev: LiveMatchSession,
+  homeClub: Club,
+  awayClub: Club,
+  players: Record<string, Player>,
+  userClubId?: string
+): LiveMatchSession {
+  if (rawPrev.isFinished) return rawPrev;
+  const prev = rawPrev.userWindowBaseline ? commitLiveUserSubstitutions(rawPrev, players) : rawPrev;
+
+  const session: LiveMatchSession = {
+    ...prev,
+    homeLineup: [...prev.homeLineup],
+    awayLineup: [...prev.awayLineup],
+    homeBench: [...prev.homeBench],
+    awayBench: [...prev.awayBench],
+    redCards: new Set(prev.redCards),
+    injuredIds: new Set(prev.injuredIds),
+    subbedOutIds: new Set(prev.subbedOutIds),
+    pendingSubOutIds: new Set(prev.pendingSubOutIds),
+    stamina: { ...prev.stamina },
+    yellowCards: { ...prev.yellowCards },
+    playerGoals: { ...prev.playerGoals },
+    playerAssists: { ...prev.playerAssists },
+    playerRatings: { ...prev.playerRatings },
+    events: [...prev.events],
+    stats: { ...prev.stats },
+  };
+
+  stepMatchMinuteMut(session, homeClub, awayClub, players, userClubId, prev.isHalftimePause);
   return session;
 }
 
@@ -817,11 +857,21 @@ export function simulateFullMatch(
   fixture: Fixture,
   homeClub: Club,
   awayClub: Club,
-  players: Record<string, Player>
+  players: Record<string, Player>,
+  compactAiEvents = false
 ): Fixture {
-  let session = createLiveMatchSession(fixture, homeClub, awayClub, players);
+  const session = createLiveMatchSession(fixture, homeClub, awayClub, players);
   while (!session.isFinished) {
-    session = stepMatchMinute(session, homeClub, awayClub, players);
+    stepMatchMinuteMut(session, homeClub, awayClub, players, undefined, session.isHalftimePause);
   }
-  return finalizeMatchSession(session, fixture, players);
+  const finalized = finalizeMatchSession(session, fixture, players);
+  if (compactAiEvents) {
+    return {
+      ...finalized,
+      events: finalized.events.filter(
+        (e) => e.type === 'goal' || e.type === 'red_card' || e.type === 'fulltime'
+      ),
+    };
+  }
+  return finalized;
 }

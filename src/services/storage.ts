@@ -30,7 +30,18 @@ export function loadActiveCareer(): CareerState | null {
   try {
     const raw = localStorage.getItem(ACTIVE_SAVE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as CareerState;
+    const parsed = JSON.parse(raw) as CareerState;
+    if (parsed.fixtures?.some((f) => f.played && f.playerRatings)) {
+      parsed.fixtures = parsed.fixtures.map((f) =>
+        f.played && f.playerRatings ? { ...f, playerRatings: undefined } : f
+      );
+    }
+    if (parsed.cupFixtures?.some((f) => f.played && f.playerRatings)) {
+      parsed.cupFixtures = parsed.cupFixtures.map((f) =>
+        f.played && f.playerRatings ? { ...f, playerRatings: undefined } : f
+      );
+    }
+    return parsed;
   } catch {
     return null;
   }

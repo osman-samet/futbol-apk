@@ -138,11 +138,22 @@ export default function App() {
     };
   }, []);
 
-  // Auto-save whenever career updates
+  // Auto-save whenever career updates (deferred briefly so UI transitions stay silky smooth)
   useEffect(() => {
-    if (career) {
-      saveActiveCareer(career);
-    }
+    if (!career) return;
+    let saved = false;
+    const flush = () => {
+      if (!saved) {
+        saved = true;
+        saveActiveCareer(career);
+      }
+    };
+    const timer = window.setTimeout(flush, 60);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', flush);
+    };
   }, [career]);
 
   const standings = useMemo(() => {
