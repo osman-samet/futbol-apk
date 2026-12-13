@@ -53,7 +53,9 @@ import {
   clearAllSaveData,
   deleteSaveSlot,
   getSaveSlots,
+  getSaveSlotsAsync,
   loadActiveCareer,
+  loadActiveCareerAsync,
   saveActiveCareer,
   SaveSlotSummary,
   saveToSlot,
@@ -90,32 +92,32 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'stats', label: 'İstatistikler', icon: BarChart3 },
 ];
 
+function normalizeLoadedCareer(loaded: CareerState): CareerState {
+  let cur = loaded;
+  if (!cur.cupFixtures || cur.cupFixtures.length === 0) {
+    cur = {
+      ...cur,
+      cupFixtures: createSeasonCupFixtures(cur.clubs, cur.leagueId, cur.seasonNumber, cur.userClubId),
+    };
+  }
+  const actualUserLeague = cur.clubs[cur.userClubId]?.leagueId;
+  if (actualUserLeague && actualUserLeague !== cur.leagueId) {
+    cur = {
+      ...cur,
+      leagueId: actualUserLeague,
+      totalWeeks: actualUserLeague === 'tr-1-lig' ? 38 : 34,
+    };
+  }
+  return cur;
+}
+
 export default function App() {
   const [career, setCareer] = useState<CareerState | null>(() => {
     const loaded = loadActiveCareer();
-    if (!loaded) return null;
-    if (!loaded.cupFixtures || loaded.cupFixtures.length === 0) {
-      return {
-        ...loaded,
-        cupFixtures: createSeasonCupFixtures(
-          loaded.clubs,
-          loaded.leagueId,
-          loaded.seasonNumber,
-          loaded.userClubId
-        ),
-      };
-    }
-    const actualUserLeague = loaded.clubs[loaded.userClubId]?.leagueId;
-    if (actualUserLeague && actualUserLeague !== loaded.leagueId) {
-      return {
-        ...loaded,
-        leagueId: actualUserLeague,
-        totalWeeks: actualUserLeague === 'tr-1-lig' ? 38 : 34,
-      };
-    }
-    return loaded;
+    return loaded ? normalizeLoadedCareer(loaded) : null;
   });
   const [screen, setScreen] = useState<ScreenId>(() => (loadActiveCareer() ? 'home' : 'club-select'));
+  const [isHydrating, setIsHydrating] = useState<boolean>(() => typeof indexedDB !== 'undefined' && !loadActiveCareer());
   const [saveSlots, setSaveSlots] = useState<SaveSlotSummary[]>(() => getSaveSlots());
   const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
   const [transferTarget, setTransferTarget] = useState<Player | null>(null);
@@ -128,6 +130,27 @@ export default function App() {
   );
 
   useEffect(() => {
+    let active = true;
+    Promise.all([loadActiveCareerAsync(), getSaveSlotsAsync()])
+      .then(([loadedCareer, loadedSlots]) => {
+        if (!active) return;
+        if (loadedCareer) {
+          setCareer(normalizeLoadedCareer(loadedCareer));
+          setScreen((prev) => (prev === 'club-select' ? 'home' : prev));
+        }
+        if (loadedSlots.length > 0) {
+          setSaveSlots(loadedSlots);
+        }
+      })
+      .finally(() => {
+        if (active) setIsHydrating(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
     window.addEventListener('online', onOnline);
@@ -138,22 +161,10 @@ export default function App() {
     };
   }, []);
 
-  // Auto-save whenever career updates (deferred briefly so UI transitions stay silky smooth)
+  // Auto-save asynchronously via IndexedDB so UI transitions never block
   useEffect(() => {
     if (!career) return;
-    let saved = false;
-    const flush = () => {
-      if (!saved) {
-        saved = true;
-        saveActiveCareer(career);
-      }
-    };
-    const timer = window.setTimeout(flush, 60);
-    window.addEventListener('pagehide', flush);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('pagehide', flush);
-    };
+    saveActiveCareer(career);
   }, [career]);
 
   const standings = useMemo(() => {
@@ -169,13 +180,14 @@ export default function App() {
   };
 
   const handleLoadSaveSlot = (slot: SaveSlotSummary) => {
-    setCareer(slot.state);
-    saveActiveCareer(slot.state);
+    const norm = normalizeLoadedCareer(slot.state);
+    setCareer(norm);
+    saveActiveCareer(norm);
     setScreen('home');
   };
 
   const handleDeleteSaveSlot = (slotId: string) => {
-    setSaveSlots(deleteSaveSlot(slotId));
+    setSaveSlots((prev) => deleteSaveSlot(slotId, prev));
   };
 
   const handleLeaveToClubSelect = () => {
@@ -203,6 +215,15 @@ export default function App() {
     setMobileMenuOpen(false);
     setResetModalOpen(false);
   };
+
+  if (isHydrating) {
+    return (
+      <div className="min-h-screen bg-[#080d1a] text-slate-200 flex flex-col items-center justify-center gap-3">
+        <FootballLogo size={48} />
+        <div className="text-xs text-slate-400">Kariyer yükleniyor...</div>
+      </div>
+    );
+  }
 
   if (!career || screen === 'club-select') {
     return (
@@ -924,7 +945,7 @@ export default function App() {
             <FinancesScreen
               state={career}
               onAdjustBudget={handleAdjustBudget}
-              onSaveToSlot={(slotId) => setSaveSlots(saveToSlot(slotId, career))}
+              onSaveToSlot={(slotId) => setSaveSlots((prev) => saveToSlot(slotId, career, prev))}
             />
           )}
           {screen === 'news' && (

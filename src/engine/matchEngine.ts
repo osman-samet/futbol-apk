@@ -853,6 +853,266 @@ export function finalizeMatchSession(
   };
 }
 
+function samplePoisson(lambda: number, maxCap = 6): number {
+  const L = Math.exp(-lambda);
+  let k = 0;
+  let p = 1;
+  do {
+    k += 1;
+    p *= Math.random();
+  } while (p > L && k <= maxCap + 1);
+  return Math.min(maxCap, k - 1);
+}
+
+function pickWeightedFromList(
+  ids: string[],
+  players: Record<string, Player>,
+  weightFn: (p: Player, idx: number) => number
+): Player | null {
+  let total = 0;
+  const weights: number[] = [];
+  const candidates: Player[] = [];
+  for (let idx = 0; idx < ids.length; idx++) {
+    const p = players[ids[idx]];
+    if (!p) continue;
+    const w = Math.max(0, weightFn(p, idx));
+    if (w <= 0) continue;
+    candidates.push(p);
+    weights.push(w);
+    total += w;
+  }
+  if (candidates.length === 0 || total <= 0) return null;
+  let r = Math.random() * total;
+  for (let i = 0; i < candidates.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return candidates[i];
+  }
+  return candidates[0];
+}
+
+export function simulateQuickAiMatch(
+  fixture: Fixture,
+  homeClub: Club,
+  awayClub: Club,
+  players: Record<string, Player>
+): Fixture {
+  const hStr = calculateTeamStrength(homeClub, players);
+  const aStr = calculateTeamStrength(awayClub, players);
+
+  const homeAttScore =
+    hStr.attack +
+    3.5 +
+    (homeClub.tactics.attackingMentality - 3) * 1.8 -
+    aStr.defense * 0.52 -
+    (aStr.goalkeeping - 70) * 0.25;
+  const awayAttScore =
+    aStr.attack +
+    (awayClub.tactics.attackingMentality - 3) * 1.8 -
+    hStr.defense * 0.52 -
+    (hStr.goalkeeping - 70) * 0.25;
+
+  const homeLambda = Math.max(0.4, Math.min(3.15, 1.32 + homeAttScore * 0.022));
+  const awayLambda = Math.max(0.32, Math.min(2.85, 1.08 + awayAttScore * 0.022));
+
+  const homeGoals = samplePoisson(homeLambda, 6);
+  const awayGoals = samplePoisson(awayLambda, 6);
+
+  const homeMidEff = hStr.midfield + 3 + (homeClub.tactics.passingStyle - 3) * 1.4;
+  const awayMidEff = aStr.midfield + (awayClub.tactics.passingStyle - 3) * 1.4;
+  const homePoss = Math.max(
+    30,
+    Math.min(70, Math.round(50 + (homeMidEff - awayMidEff) * 1.3 + (Math.random() - 0.5) * 8))
+  );
+  const awayPoss = 100 - homePoss;
+
+  const homeFillRatio = 0.62 + (homeClub.fanSatisfaction / 100) * 0.35;
+  const attendance = Math.min(
+    homeClub.stadiumCapacity,
+    Math.round(homeClub.stadiumCapacity * Math.min(0.99, homeFillRatio))
+  );
+
+  const events: MatchEvent[] = [];
+  const playerGoals: Record<string, number> = {};
+  const playerAssists: Record<string, number> = {};
+  const yellowMap: Record<string, boolean> = {};
+  const redMap: Record<string, boolean> = {};
+  const ratingMap: Record<string, number> = {};
+
+  const homeXI = homeClub.startingXIIds;
+  const awayXI = awayClub.startingXIIds;
+
+  const homeWon = homeGoals > awayGoals;
+  const awayWon = awayGoals > homeGoals;
+
+  for (let i = 0; i < homeXI.length; i++) {
+    const pid = homeXI[i];
+    let base = 6.3 + (Math.random() - 0.45) * 0.8 + (homeWon ? 0.45 : awayWon ? -0.25 : 0.1);
+    if (i <= 4 && awayGoals === 0) base += 0.35;
+    ratingMap[pid] = base;
+  }
+  for (let i = 0; i < awayXI.length; i++) {
+    const pid = awayXI[i];
+    let base = 6.3 + (Math.random() - 0.45) * 0.8 + (awayWon ? 0.45 : homeWon ? -0.25 : 0.1);
+    if (i <= 4 && homeGoals === 0) base += 0.35;
+    ratingMap[pid] = base;
+  }
+
+  // Up to 2 quick bench appearances per team for organic rotation
+  for (const bench of [homeClub.benchIds, awayClub.benchIds]) {
+    for (let s = 0; s < Math.min(2, bench.length); s++) {
+      if (Math.random() < 0.7) {
+        ratingMap[bench[s]] = 6.2 + (Math.random() - 0.4) * 0.6;
+      }
+    }
+  }
+
+  const goalRecords: { minute: number; clubId: string; isHome: boolean }[] = [];
+  for (let g = 0; g < homeGoals; g++) {
+    goalRecords.push({ minute: 1 + Math.floor(Math.random() * 90), clubId: homeClub.id, isHome: true });
+  }
+  for (let g = 0; g < awayGoals; g++) {
+    goalRecords.push({ minute: 1 + Math.floor(Math.random() * 90), clubId: awayClub.id, isHome: false });
+  }
+  goalRecords.sort((a, b) => a.minute - b.minute);
+
+  let runH = 0;
+  let runA = 0;
+  for (let gIdx = 0; gIdx < goalRecords.length; gIdx++) {
+    const gr = goalRecords[gIdx];
+    const attClub = gr.isHome ? homeClub : awayClub;
+    const attXI = gr.isHome ? homeXI : awayXI;
+    if (gr.isHome) runH += 1;
+    else runA += 1;
+
+    const shooter = pickWeightedFromList(attXI, players, (p, idx) =>
+      idx === 0 ? 0 : (p.position === 'FWD' ? 4.5 : p.position === 'MID' ? 2.1 : 0.4) * (p.attributes.shooting / 65)
+    );
+    const assister = pickWeightedFromList(attXI, players, (p, idx) =>
+      idx === 0 || (shooter && p.id === shooter.id)
+        ? 0
+        : (p.position === 'MID' ? 3.5 : p.position === 'FWD' ? 2.2 : 1.0) * (p.attributes.passing / 65)
+    );
+
+    if (shooter) {
+      playerGoals[shooter.id] = (playerGoals[shooter.id] ?? 0) + 1;
+      ratingMap[shooter.id] = Math.min(9.9, (ratingMap[shooter.id] ?? 6.4) + 1.05);
+    }
+    if (assister) {
+      playerAssists[assister.id] = (playerAssists[assister.id] ?? 0) + 1;
+      ratingMap[assister.id] = Math.min(9.9, (ratingMap[assister.id] ?? 6.4) + 0.6);
+    }
+
+    const scoreStr = `${homeClub.shortName} ${runH}-${runA} ${awayClub.shortName}`;
+    const assistTxt = assister ? ` (Asist: ${assister.name})` : '';
+    events.push({
+      id: `ev_goal_${gr.minute}_${gIdx}_${shooter?.id ?? 'x'}`,
+      minute: gr.minute,
+      type: 'goal',
+      clubId: attClub.id,
+      playerId: shooter?.id,
+      assistPlayerId: assister?.id,
+      text: `GOL! ${attClub.name} adına ${shooter?.name ?? 'Oyuncu'} ağları sarstı!${assistTxt} [${scoreStr}]`,
+    });
+  }
+
+  // Cards (lightweight)
+  const homeYellows = Math.floor(Math.random() * 3) + (homeClub.tactics.defensiveApproach >= 4 ? 1 : 0);
+  const awayYellows = Math.floor(Math.random() * 3) + (awayClub.tactics.defensiveApproach >= 4 ? 1 : 0);
+  for (let i = 0; i < homeYellows; i++) {
+    const p = pickWeightedFromList(homeXI, players, (pl, idx) =>
+      idx === 0 ? 0.05 : pl.position === 'DEF' ? 3 : pl.position === 'MID' ? 2 : 1
+    );
+    if (p) yellowMap[p.id] = true;
+  }
+  for (let i = 0; i < awayYellows; i++) {
+    const p = pickWeightedFromList(awayXI, players, (pl, idx) =>
+      idx === 0 ? 0.05 : pl.position === 'DEF' ? 3 : pl.position === 'MID' ? 2 : 1
+    );
+    if (p) yellowMap[p.id] = true;
+  }
+
+  let homeReds = 0;
+  let awayReds = 0;
+  if (Math.random() < 0.045) {
+    const isHomeRed = Math.random() < 0.5;
+    const redClub = isHomeRed ? homeClub : awayClub;
+    const p = pickWeightedFromList(isHomeRed ? homeXI : awayXI, players, (pl, idx) =>
+      idx === 0 ? 0 : pl.position === 'DEF' ? 3 : 1.5
+    );
+    if (p) {
+      redMap[p.id] = true;
+      if (isHomeRed) homeReds = 1;
+      else awayReds = 1;
+      ratingMap[p.id] = Math.max(4.2, (ratingMap[p.id] ?? 6.2) - 1.3);
+      events.push({
+        id: `ev_rc_${p.id}`,
+        minute: 35 + Math.floor(Math.random() * 52),
+        type: 'red_card',
+        clubId: redClub.id,
+        playerId: p.id,
+        text: `KIRMIZI KART! ${redClub.shortName} oyuncusu ${p.name} oyun dışı kaldı!`,
+      });
+    }
+  }
+
+  events.push({
+    id: `ev_ft_${fixture.id}`,
+    minute: 90,
+    type: 'fulltime',
+    text: `Maç sona erdi! ${homeClub.name} ${homeGoals} - ${awayGoals} ${awayClub.name}`,
+  });
+
+  const ratings: MatchPlayerRating[] = [];
+  for (const pid of Object.keys(ratingMap)) {
+    const p = players[pid];
+    if (!p) continue;
+    ratings.push({
+      playerId: pid,
+      clubId: p.clubId ?? '',
+      name: p.name,
+      position: p.position,
+      rating: Number(Math.max(4.5, Math.min(9.9, ratingMap[pid])).toFixed(1)),
+      goals: playerGoals[pid] ?? 0,
+      assists: playerAssists[pid] ?? 0,
+      yellowCard: Boolean(yellowMap[pid]),
+      redCard: Boolean(redMap[pid]),
+    });
+  }
+  ratings.sort((a, b) => b.rating - a.rating);
+
+  const homeShots = Math.max(homeGoals + 2, Math.round(homeLambda * 6.2 + (Math.random() - 0.5) * 4));
+  const awayShots = Math.max(awayGoals + 2, Math.round(awayLambda * 6.0 + (Math.random() - 0.5) * 4));
+
+  return {
+    ...fixture,
+    played: true,
+    homeGoals,
+    awayGoals,
+    events,
+    stats: {
+      homePossession: homePoss,
+      awayPossession: awayPoss,
+      homeShots,
+      awayShots,
+      homeShotsOnTarget: Math.max(homeGoals, Math.round(homeShots * 0.45)),
+      awayShotsOnTarget: Math.max(awayGoals, Math.round(awayShots * 0.45)),
+      homeCorners: Math.max(1, Math.round(homeShots * 0.4)),
+      awayCorners: Math.max(1, Math.round(awayShots * 0.4)),
+      homeFouls: 7 + homeYellows * 2,
+      awayFouls: 7 + awayYellows * 2,
+      homeYellowCards: homeYellows,
+      awayYellowCards: awayYellows,
+      homeRedCards: homeReds,
+      awayRedCards: awayReds,
+      homeXG: Number(Math.max(0.25, homeLambda * (0.8 + Math.random() * 0.45)).toFixed(2)),
+      awayXG: Number(Math.max(0.2, awayLambda * (0.8 + Math.random() * 0.45)).toFixed(2)),
+    },
+    playerRatings: ratings,
+    manOfTheMatchId: ratings[0]?.playerId,
+    attendance,
+  };
+}
+
 export function simulateFullMatch(
   fixture: Fixture,
   homeClub: Club,
@@ -860,18 +1120,12 @@ export function simulateFullMatch(
   players: Record<string, Player>,
   compactAiEvents = false
 ): Fixture {
+  if (compactAiEvents) {
+    return simulateQuickAiMatch(fixture, homeClub, awayClub, players);
+  }
   const session = createLiveMatchSession(fixture, homeClub, awayClub, players);
   while (!session.isFinished) {
     stepMatchMinuteMut(session, homeClub, awayClub, players, undefined, session.isHalftimePause);
   }
-  const finalized = finalizeMatchSession(session, fixture, players);
-  if (compactAiEvents) {
-    return {
-      ...finalized,
-      events: finalized.events.filter(
-        (e) => e.type === 'goal' || e.type === 'red_card' || e.type === 'fulltime'
-      ),
-    };
-  }
-  return finalized;
+  return finalizeMatchSession(session, fixture, players);
 }
