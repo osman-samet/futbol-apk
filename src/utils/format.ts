@@ -42,3 +42,38 @@ export function getPlayerAvgRating(ratingSum: number, ratingCount: number): stri
   if (ratingCount === 0) return '-';
   return (ratingSum / ratingCount).toFixed(1);
 }
+
+export function getLeagueName(leagueId: string): string {
+  switch (leagueId) {
+    case 'tr-super-lig':
+      return 'Türkiye Süper Lig';
+    case 'tr-1-lig':
+      return 'TFF 1. Lig';
+    case 'tr-2-lig-beyaz':
+      return 'TFF 2. Lig Beyaz Grup';
+    case 'tr-2-lig-kirmizi':
+      return 'TFF 2. Lig Kırmızı Grup';
+    case 'tr-2-lig':
+      return 'TFF 2. Lig';
+    default:
+      return 'Türkiye Süper Lig';
+  }
+}
+
+export function getLeagueShortName(leagueId: string): string {
+  switch (leagueId) {
+    case 'tr-super-lig':
+      return 'Süper Lig';
+    case 'tr-1-lig':
+      return '1. Lig';
+    case 'tr-2-lig-beyaz':
+      return '2. Lig Beyaz';
+    case 'tr-2-lig-kirmizi':
+      return '2. Lig Kırmızı';
+    case 'tr-2-lig':
+      return '2. Lig';
+    default:
+      return 'Süper Lig';
+  }
+}
+

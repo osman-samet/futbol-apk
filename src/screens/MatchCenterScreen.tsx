@@ -1,17 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Pause, FastForward, ArrowLeftRight, CheckCircle2, Trophy, X } from 'lucide-react';
+import { Play, Pause, FastForward, ArrowLeftRight, CheckCircle2, Trophy, X, Lock } from 'lucide-react';
 import { DragDropLineupBoard } from '../components/DragDropLineupBoard';
+import { FORMATIONS, getEffectiveOverall, getPositionFitPenalty } from '../data/formations';
 import {
+  commitLiveUserSubstitutions,
   createLiveMatchSession,
   finalizeMatchSession,
   LiveMatchSession,
-  performLiveSubstitution,
+  previewLiveUserSwap,
   stepMatchMinute,
 } from '../engine/matchEngine';
-import { getDueCupMatchForUser, resolveCupTieBreaker } from '../engine/seasonEngine';
+import { computeStandings, getDueCupMatchForUser, resolveCupTieBreaker } from '../engine/seasonEngine';
 import { CareerState, Fixture, ScreenId } from '../types/game';
 import { ClubCrest } from '../components/ClubCrest';
-import { formatPositionTr } from '../utils/format';
+import { MatchGoalScorers, getMatchResultLabel } from '../components/MatchGoalScorers';
+import { formatPositionTr, getLeagueShortName } from '../utils/format';
 
 interface MatchCenterScreenProps {
   state: CareerState;
@@ -97,6 +100,7 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
     setIsPlaying(false);
     setSubModalOpen(false);
     let cur = session ?? createLiveMatchSession(fixture, homeClub, awayClub, state.players);
+    cur = commitLiveUserSubstitutions(cur, state.players);
     while (!cur.isFinished) {
       cur = stepMatchMinute(cur, homeClub, awayClub, state.players, state.userClubId);
     }
@@ -128,31 +132,7 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
 
   const handleLiveBoardSwap = (playerAId: string, playerBId: string) => {
     if (!session || session.isFinished) return;
-    const aInXI = userLineup.includes(playerAId);
-    const bInXI = userLineup.includes(playerBId);
-    const aInBench = userBench.includes(playerAId);
-    const bInBench = userBench.includes(playerBId);
-
-    // Swap two players inside Starting XI (formation position swap)
-    if (aInXI && bInXI) {
-      const nextXI = [...userLineup];
-      const ia = nextXI.indexOf(playerAId);
-      const ib = nextXI.indexOf(playerBId);
-      [nextXI[ia], nextXI[ib]] = [nextXI[ib], nextXI[ia]];
-      setSession({
-        ...session,
-        homeLineup: isUserHome ? nextXI : session.homeLineup,
-        awayLineup: !isUserHome ? nextXI : session.awayLineup,
-      });
-      return;
-    }
-
-    // Substitution: bench -> pitch or pitch -> bench
-    if (aInXI && bInBench) {
-      setSession(performLiveSubstitution(session, state.userClubId, playerAId, playerBId, state.players));
-    } else if (bInXI && aInBench) {
-      setSession(performLiveSubstitution(session, state.userClubId, playerBId, playerAId, state.players));
-    }
+    setSession(previewLiveUserSwap(session, state.userClubId, playerAId, playerBId));
   };
 
   const handleLiveMentality = (val: number) => {
@@ -181,56 +161,140 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
     ? state.players[finalizedPreview.manOfTheMatchId]
     : undefined;
 
+  const homeStandings = computeStandings(state.clubs, state.fixtures, homeClub.leagueId);
+  const awayStandings =
+    homeClub.leagueId === awayClub.leagueId
+      ? homeStandings
+      : computeStandings(state.clubs, state.fixtures, awayClub.leagueId);
+  const homeRank = Math.max(1, homeStandings.findIndex((r) => r.clubId === homeClub.id) + 1);
+  const awayRank = Math.max(1, awayStandings.findIndex((r) => r.clubId === awayClub.id) + 1);
+
+  const curHomeGoals = session ? session.homeGoals : 0;
+  const curAwayGoals = session ? session.awayGoals : 0;
+  const resultInfo = session
+    ? getMatchResultLabel(
+        homeClub,
+        awayClub,
+        curHomeGoals,
+        curAwayGoals,
+        finalizedPreview?.penaltiesWinnerClubId,
+        finalizedPreview?.penaltyScore
+      )
+    : null;
+
   return (
     <div className="space-y-6">
       {/* Scoreboard Header */}
-      <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-6">
-        <div className="text-center text-xs text-slate-400 mb-4">
+      <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-5 sm:p-6">
+        <div className="flex items-center justify-between text-xs text-slate-400 mb-5">
           {isCupMatch ? (
             <span className="text-amber-300 font-semibold">
-              {state.seasonLabel} {fixture.cupRoundLabel} · Tek Maç Eleme · {homeClub.stadium}
+              {fixture.cupRoundLabel || 'Kupa Maçı'} · {homeClub.stadium}
             </span>
           ) : (
             <span>
-              {state.seasonLabel} Türkiye Süper Lig · {fixture.week}. Hafta · {homeClub.stadium}
+              <span className="text-rose-300 font-medium">{getLeagueShortName(fixture.leagueId)}</span> · {fixture.week}. Hafta · {homeClub.stadium}
             </span>
           )}
+          <span className="font-mono-num font-semibold text-slate-200">
+            {!session
+              ? isCupMatch
+                ? fixture.cupRoundLabel || 'Kupa Maçı'
+                : 'Maç Öncesi'
+              : session.isFinished
+              ? 'Maç sonu'
+              : `${session.minute}'`}
+          </span>
         </div>
 
-        <div className="grid grid-cols-3 items-center gap-4 max-w-3xl mx-auto">
-          <div className="flex flex-col sm:flex-row items-center justify-end gap-3 text-center sm:text-right">
-            <div>
-              <div className="font-display text-xl sm:text-2xl font-bold text-white">{homeClub.name}</div>
-              <div className="text-[11px] text-slate-400">{homeClub.tactics.formation} · Ev Sahibi</div>
-            </div>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-6 max-w-3xl mx-auto">
+          <div className="flex flex-col items-center text-center gap-1.5 min-w-0">
             <ClubCrest club={homeClub} size={52} />
-          </div>
-
-          <div className="flex flex-col items-center justify-center">
-            <div className="font-mono-num text-4xl sm:text-5xl font-extrabold text-white tracking-tight bg-[#080d1a] px-5 py-2 rounded-2xl border border-white/10">
-              {session ? `${session.homeGoals} - ${session.awayGoals}` : '0 - 0'}
+            <div
+              className={`font-display text-base sm:text-xl font-bold truncate max-w-full ${
+                resultInfo?.winnerSide === 'home'
+                  ? 'text-emerald-400'
+                  : resultInfo?.winnerSide === 'away'
+                  ? 'text-slate-400'
+                  : 'text-white'
+              }`}
+            >
+              {homeClub.name}
             </div>
-            <div className="font-mono-num text-xs font-semibold text-emerald-400 mt-2 text-center">
-              {!session
-                ? isCupMatch
-                  ? 'Kupa Maçı Öncesi'
-                  : 'Maç Öncesi'
-                : session.isFinished
-                ? finalizedPreview?.penaltyScore
-                  ? `Maç Sonu (${finalizedPreview.penaltyScore} · ${state.clubs[finalizedPreview.penaltiesWinnerClubId ?? '']?.shortName})`
-                  : "Maç Sonu (90')"
-                : `${session.minute}' Canlı`}
+            <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white/5 text-[11px] font-mono-num text-slate-300">
+              <span>— {homeRank}.</span>
             </div>
           </div>
 
-          <div className="flex flex-col-reverse sm:flex-row items-center justify-start gap-3 text-center sm:text-left">
+          <div className="flex flex-col items-center justify-center px-2">
+            <div className="flex items-center gap-3 sm:gap-5 font-mono-num text-4xl sm:text-5xl font-extrabold tracking-tight">
+              <span
+                className={
+                  resultInfo?.winnerSide === 'home'
+                    ? 'text-emerald-400'
+                    : resultInfo?.winnerSide === 'away'
+                    ? 'text-slate-400'
+                    : 'text-white'
+                }
+              >
+                {curHomeGoals}
+              </span>
+              <span className="text-slate-500 text-2xl sm:text-3xl">-</span>
+              <span
+                className={
+                  resultInfo?.winnerSide === 'away'
+                    ? 'text-emerald-400'
+                    : resultInfo?.winnerSide === 'home'
+                    ? 'text-slate-400'
+                    : 'text-white'
+                }
+              >
+                {curAwayGoals}
+              </span>
+            </div>
+
+            {session && resultInfo && (
+              <div
+                className={`mt-2 text-xs font-semibold text-center ${
+                  !session.isFinished
+                    ? 'font-mono-num text-emerald-400'
+                    : resultInfo.winnerSide === 'draw'
+                    ? 'text-slate-300'
+                    : 'text-emerald-400'
+                }`}
+              >
+                {session.isFinished ? resultInfo.label : `${session.minute}'`}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col items-center text-center gap-1.5 min-w-0">
             <ClubCrest club={awayClub} size={52} />
-            <div>
-              <div className="font-display text-xl sm:text-2xl font-bold text-white">{awayClub.name}</div>
-              <div className="text-[11px] text-slate-400">{awayClub.tactics.formation} · Deplasman</div>
+            <div
+              className={`font-display text-base sm:text-xl font-bold truncate max-w-full ${
+                resultInfo?.winnerSide === 'away'
+                  ? 'text-emerald-400'
+                  : resultInfo?.winnerSide === 'home'
+                  ? 'text-slate-400'
+                  : 'text-white'
+              }`}
+            >
+              {awayClub.name}
+            </div>
+            <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white/5 text-[11px] font-mono-num text-slate-300">
+              <span>— {awayRank}.</span>
             </div>
           </div>
         </div>
+
+        {session && (
+          <MatchGoalScorers
+            events={session.events}
+            homeClubId={homeClub.id}
+            awayClubId={awayClub.id}
+            players={state.players}
+          />
+        )}
 
         {/* Playback Controls */}
         <div className="flex flex-wrap items-center justify-center gap-2.5 mt-6 pt-5 border-t border-white/10">
@@ -258,7 +322,10 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
           {session && !session.isFinished && (
             <>
               <button
-                onClick={() => setIsPlaying((p) => !p)}
+                onClick={() => {
+                  setSession((prev) => (prev ? commitLiveUserSubstitutions(prev, state.players) : prev));
+                  setIsPlaying((p) => !p);
+                }}
                 className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
               >
                 {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
@@ -331,11 +398,12 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
                   Canlı Oyuncu Değişikliği — İlk 11 Sahası
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Yedek oyuncuyu sahadaki İlk 11 oyuncusunun üzerine sürükleyip bırakın veya tıklayarak değiştirin.
+                  Değişiklikleri serbestçe yapabilirsiniz. &ldquo;Maça Devam Et&rdquo; dedikten sonra çıkan oyuncular kilitlenir ve tekrar oyuna alınamaz.
                 </p>
               </div>
               <button
                 onClick={() => {
+                  setSession((prev) => (prev ? commitLiveUserSubstitutions(prev, state.players) : prev));
                   setSubModalOpen(false);
                   setIsPlaying(true);
                 }}
@@ -361,6 +429,7 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
               liveStamina={session.stamina}
               redCards={session.redCards}
               yellowCards={session.yellowCards}
+              lockedBenchIds={session.subbedOutIds}
               subsRemaining={5 - userSubsUsed}
               isLiveMatch={true}
               onSwapPlayers={handleLiveBoardSwap}
@@ -523,9 +592,12 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
                     </button>
                   </div>
                   <div className="space-y-1 max-h-64 overflow-y-auto">
-                    {userLineup.map((pid) => {
+                    {userLineup.map((pid, idx) => {
                       const p = state.players[pid];
                       if (!p) return null;
+                      const slot = FORMATIONS[activeUserTac.formation][idx];
+                      const effOvr = slot ? getEffectiveOverall(p, slot.role, slot.label) : p.overall;
+                      const penalty = slot ? getPositionFitPenalty(p, slot.role, slot.label) : 0;
                       const cond = Math.round(session.stamina[pid] ?? p.condition);
                       const sentOff = session.redCards.has(pid);
                       return (
@@ -533,12 +605,17 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
                           key={pid}
                           className="flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-[#162033] text-xs"
                         >
-                          <div className="min-w-0">
-                            <span className="font-mono-num text-slate-400 mr-2">{formatPositionTr(p.position)}</span>
+                          <div className="min-w-0 flex items-center gap-1.5">
+                            <span className="font-mono-num text-slate-400">{formatPositionTr(p.position)}</span>
                             <span className="text-white font-medium truncate">{p.name}</span>
+                            {penalty > 0 && (
+                              <span className="font-mono-num text-[10px] text-amber-400 font-semibold shrink-0">
+                                {effOvr} (-{penalty})
+                              </span>
+                            )}
                           </div>
                           <span
-                            className={`font-mono-num text-[11px] ${
+                            className={`font-mono-num text-[11px] shrink-0 ${
                               sentOff
                                 ? 'text-rose-400'
                                 : cond >= 75
@@ -554,6 +631,31 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
                       );
                     })}
                   </div>
+                  {session.subbedOutIds.size > 0 && (
+                    <div className="pt-2 border-t border-white/10 space-y-1">
+                      <div className="text-[11px] text-slate-400 font-medium">
+                        Oyundan Çıkanlar (Yedekte Kilitli)
+                      </div>
+                      {userBench
+                        .filter((pid) => session.subbedOutIds.has(pid))
+                        .map((pid) => {
+                          const p = state.players[pid];
+                          if (!p) return null;
+                          return (
+                            <div
+                              key={pid}
+                              className="flex items-center justify-between py-1 px-2.5 rounded-lg bg-[#162033]/50 border border-rose-500/20 text-[11px] text-slate-400 opacity-75"
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <Lock className="w-3 h-3 text-rose-400 shrink-0" />
+                                <span className="line-through truncate">{p.name}</span>
+                              </div>
+                              <span className="text-rose-400 font-medium shrink-0">Kilitli</span>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  )}
                 </div>
               </>
             ) : (

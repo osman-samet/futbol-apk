@@ -15,10 +15,13 @@ import {
   LogOut,
   WifiOff,
   RotateCcw,
+  Dumbbell,
 } from 'lucide-react';
 import { ClubCrest } from './components/ClubCrest';
+import { FootballLogo } from './components/FootballLogo';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { getLeagueShortName } from './utils/format';
 import { autoSelectLineup } from './data/superLig2025_26';
 import {
   acceptManagerJobOffer,
@@ -30,6 +33,7 @@ import {
   generateOfferForOwnPlayer,
   getDueCupMatchForUser,
   negotiateIncomingOffer,
+  runWeeklyTrainingSession,
   startNextSeason,
 } from './engine/seasonEngine';
 import { ClubSelectScreen } from './screens/ClubSelectScreen';
@@ -42,8 +46,8 @@ import { SquadScreen } from './screens/SquadScreen';
 import { StandingsScreen } from './screens/StandingsScreen';
 import { StatsScreen } from './screens/StatsScreen';
 import { TacticsScreen } from './screens/TacticsScreen';
+import { TrainingScreen } from './screens/TrainingScreen';
 import { TransferMarketScreen } from './screens/TransferMarketScreen';
-import { syncSuperLigMetadataFromOpenSource } from './services/dataSync';
 import {
   clearActiveCareer,
   clearAllSaveData,
@@ -54,7 +58,17 @@ import {
   SaveSlotSummary,
   saveToSlot,
 } from './services/storage';
-import { CareerState, Fixture, Player, ScreenId, Tactics } from './types/game';
+import {
+  CareerState,
+  Fixture,
+  Player,
+  ScreenId,
+  Tactics,
+  TeamTrainingFocus,
+  TrainingFocus,
+  TrainingIntensity,
+  TrophyRecord,
+} from './types/game';
 
 interface NavItem {
   id: ScreenId;
@@ -66,6 +80,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'home', label: 'Ana Ekran', icon: Home },
   { id: 'squad', label: 'Kadro', icon: Users },
   { id: 'tactics', label: 'Taktikler', icon: Shield },
+  { id: 'training', label: 'Antrenman', icon: Dumbbell },
   { id: 'match-center', label: 'Maç Merkezi', icon: Play },
   { id: 'standings', label: 'Puan Durumu', icon: Trophy },
   { id: 'fixtures', label: 'Fikstür', icon: Calendar },
@@ -82,7 +97,20 @@ export default function App() {
     if (!loaded.cupFixtures || loaded.cupFixtures.length === 0) {
       return {
         ...loaded,
-        cupFixtures: createSeasonCupFixtures(loaded.clubs, loaded.leagueId, loaded.seasonNumber),
+        cupFixtures: createSeasonCupFixtures(
+          loaded.clubs,
+          loaded.leagueId,
+          loaded.seasonNumber,
+          loaded.userClubId
+        ),
+      };
+    }
+    const actualUserLeague = loaded.clubs[loaded.userClubId]?.leagueId;
+    if (actualUserLeague && actualUserLeague !== loaded.leagueId) {
+      return {
+        ...loaded,
+        leagueId: actualUserLeague,
+        totalWeeks: actualUserLeague === 'tr-1-lig' ? 38 : 34,
       };
     }
     return loaded;
@@ -94,7 +122,7 @@ export default function App() {
   const [transferTab, setTransferTab] = useState<'market' | 'offers' | 'sell'>('market');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const [celebratedTrophy, setCelebratedTrophy] = useState<TrophyRecord | null>(null);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -119,7 +147,7 @@ export default function App() {
 
   const standings = useMemo(() => {
     if (!career) return [];
-    return computeStandings(career.clubs, career.fixtures);
+    return computeStandings(career.clubs, career.fixtures, career.leagueId);
   }, [career]);
 
   const handleStartCareer = (clubId: string, managerName: string) => {
@@ -183,6 +211,10 @@ export default function App() {
     (o) => career.players[o.playerId]?.clubId === career.userClubId
   ).length;
   const dueCupMatch = getDueCupMatchForUser(career);
+  const clubTrophyCount = (career.trophies ?? []).filter((t) => t.clubId === career.userClubId).length;
+  const careerTrophyCount = (career.trophies ?? []).filter(
+    (t) => t.wonByUser || (t.wonByUser === undefined && t.clubId === career.userClubId)
+  ).length;
 
   const updateLineup = (startingXIIds: string[], benchIds: string[]) => {
     setCareer((prev) => {
@@ -218,13 +250,19 @@ export default function App() {
   };
 
   const handleCompleteWeek = (playedUserFixture: Fixture) => {
-    setCareer((prev) => {
-      if (!prev) return prev;
-      if (playedUserFixture.competition && playedUserFixture.competition !== 'league') {
-        return advanceCupMatch(prev, playedUserFixture);
-      }
-      return advanceMatchweek(prev, playedUserFixture);
-    });
+    const prevTrophiesLen = (career.trophies ?? []).length;
+    const nextState =
+      playedUserFixture.competition && playedUserFixture.competition !== 'league'
+        ? advanceCupMatch(career, playedUserFixture)
+        : advanceMatchweek(career, playedUserFixture);
+
+    const newTrophies = (nextState.trophies ?? []).slice(prevTrophiesLen);
+    const userWonTrophy = newTrophies.find((t) => t.clubId === nextState.userClubId);
+    if (userWonTrophy) {
+      setCelebratedTrophy(userWonTrophy);
+    }
+
+    setCareer(nextState);
     setScreen('home');
   };
 
@@ -631,34 +669,39 @@ export default function App() {
     });
   };
 
-  const handleSyncOpenData = async () => {
-    setSyncStatus('Açık veri kaynağı kontrol ediliyor...');
-    const res = await syncSuperLigMetadataFromOpenSource(career);
-    setCareer(res.updatedState);
-    setSyncStatus(res.message);
+  const handleUpdateTrainingSettings = (
+    focus: TeamTrainingFocus,
+    intensity: TrainingIntensity
+  ) => {
+    setCareer((prev) =>
+      prev
+        ? {
+            ...prev,
+            teamTrainingFocus: focus,
+            trainingIntensity: intensity,
+          }
+        : prev
+    );
   };
 
-  const handleExportSave = () => {
-    const blob = new Blob([JSON.stringify(career, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `FM2026-${userClub.shortName}-Hafta${career.currentWeek}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleUpdatePlayerTrainingFocus = (playerId: string, focus: TrainingFocus) => {
+    setCareer((prev) => {
+      if (!prev || !prev.players[playerId]) return prev;
+      return {
+        ...prev,
+        players: {
+          ...prev.players,
+          [playerId]: {
+            ...prev.players[playerId],
+            trainingFocus: focus,
+          },
+        },
+      };
+    });
   };
 
-  const handleImportSave = (jsonStr: string) => {
-    try {
-      const parsed = JSON.parse(jsonStr) as CareerState;
-      if (parsed && parsed.clubs && parsed.players && parsed.userClubId) {
-        setCareer(parsed);
-        saveActiveCareer(parsed);
-        setScreen('home');
-      }
-    } catch {
-      // Ignore invalid JSON file
-    }
+  const handleRunWeeklyTraining = () => {
+    setCareer((prev) => (prev ? runWeeklyTrainingSession(prev) : prev));
   };
 
   const handleMarkAllNewsRead = () => {
@@ -686,7 +729,10 @@ export default function App() {
           <div className="min-w-0">
             <div className="font-display text-lg font-bold text-white truncate">{userClub.name}</div>
             <div className="text-[11px] text-slate-400 truncate">
-              {career.seasonLabel} · {Math.min(career.currentWeek, career.totalWeeks)}. Hafta
+              {getLeagueShortName(career.leagueId)} · {career.seasonLabel} · {Math.min(career.currentWeek, career.totalWeeks)}. Hafta
+            </div>
+            <div className="text-[10px] text-amber-300 font-semibold truncate mt-0.5">
+              Takım: {clubTrophyCount} Kupa · Kariyer: {careerTrophyCount}
             </div>
           </div>
         </div>
@@ -748,11 +794,7 @@ export default function App() {
         {/* Clean 3-Zone Top Bar */}
         <header className="sticky top-0 z-30 h-14 bg-[#080d1a]/90 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="/icon.svg"
-              alt="Futbol Menajeri 2026"
-              className="w-7 h-7 rounded-lg border border-emerald-500/30 shrink-0"
-            />
+            <FootballLogo size={30} className="shrink-0" />
             <span className="font-display text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
               FUTBOL MENAJERİ 2026
             </span>
@@ -787,7 +829,7 @@ export default function App() {
               }`}
             >
               {dueCupMatch
-                ? 'Kupa Maçı'
+                ? dueCupMatch.cupRoundLabel || 'Kupa Maçı'
                 : career.currentWeek <= career.totalWeeks
                 ? `${career.currentWeek}. Hafta Maçı`
                 : 'Sezon Sonu'}
@@ -815,8 +857,7 @@ export default function App() {
               }}
               onStartNextSeason={handleStartNextSeason}
               onAcceptManagerOffer={handleAcceptManagerOffer}
-              onSyncOpenData={handleSyncOpenData}
-              syncStatus={syncStatus}
+              onSelectPlayer={setProfilePlayer}
             />
           )}
           {screen === 'squad' && (
@@ -830,7 +871,14 @@ export default function App() {
             <TacticsScreen
               state={career}
               onUpdateTactics={updateTactics}
-              onUpdateLineup={updateLineup}
+            />
+          )}
+          {screen === 'training' && (
+            <TrainingScreen
+              state={career}
+              onUpdateTrainingSettings={handleUpdateTrainingSettings}
+              onUpdatePlayerFocus={handleUpdatePlayerTrainingFocus}
+              onRunWeeklyTraining={handleRunWeeklyTraining}
               onSelectPlayer={setProfilePlayer}
             />
           )}
@@ -866,10 +914,6 @@ export default function App() {
               state={career}
               onAdjustBudget={handleAdjustBudget}
               onSaveToSlot={(slotId) => setSaveSlots(saveToSlot(slotId, career))}
-              onExportSave={handleExportSave}
-              onImportSave={handleImportSave}
-              onSyncOpenData={handleSyncOpenData}
-              syncStatus={syncStatus}
             />
           )}
           {screen === 'news' && (
@@ -1033,6 +1077,56 @@ export default function App() {
                 </div>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Trophy Won Celebration Modal */}
+      {celebratedTrophy && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => setCelebratedTrophy(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[#0F172A] border border-amber-500/45 p-6 text-center space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center mx-auto">
+              <Trophy className="w-9 h-9 text-amber-400" />
+            </div>
+            <div className="text-xs font-semibold text-amber-300 tracking-wide">
+              TEBRİKLER · ŞAMPİYONLUK KUPASI
+            </div>
+            <h2 className="font-display text-3xl font-extrabold text-white">
+              {celebratedTrophy.competition} Şampiyonu!
+            </h2>
+            <div className="flex items-center justify-center gap-3 py-2">
+              <ClubCrest club={userClub} size={44} />
+              <div className="text-left">
+                <div className="font-bold text-white">{celebratedTrophy.clubName}</div>
+                <div className="text-xs text-slate-400">{celebratedTrophy.seasonLabel} Sezonu</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+              <div className="p-3 rounded-xl bg-[#162033] border border-white/10">
+                <div className="text-slate-400">Kariyer Kupalarım</div>
+                <div className="font-mono-num text-lg font-bold text-amber-400 mt-0.5">
+                  {careerTrophyCount} Kupa
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#162033] border border-white/10">
+                <div className="text-slate-400">{userClub.shortName} Müzesi</div>
+                <div className="font-mono-num text-lg font-bold text-emerald-400 mt-0.5">
+                  {clubTrophyCount} Kupa
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => setCelebratedTrophy(null)}
+              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm cursor-pointer transition-colors"
+            >
+              Kupayı Müzeye Ekle ve Devam Et
+            </button>
           </div>
         </div>
       )}

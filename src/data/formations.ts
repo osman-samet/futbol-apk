@@ -1,4 +1,4 @@
-import { FormationName, Position, Tactics } from '../types/game';
+import { FormationName, Player, Position, Tactics } from '../types/game';
 
 export interface FormationSlot {
   index: number;
@@ -109,3 +109,58 @@ export const TACTIC_LABELS = {
   defensiveLine: ['Çok Derin', 'Derin', 'Normal', 'Önde', 'Ofsayt Tuzağı'],
   tempo: ['Yavaş Kontrol', 'Sabırlı', 'Normal', 'Hızlı', 'Çok Yüksek Tempo'],
 } as const;
+
+export function getPositionFitPenalty(
+  playerOrPos: Player | Position,
+  slotRole: Position,
+  slotLabel?: string
+): number {
+  const playerPos = typeof playerOrPos === 'string' ? playerOrPos : playerOrPos.position;
+  const secondary = typeof playerOrPos === 'string' ? [] : playerOrPos.secondaryPositions ?? [];
+
+  if (playerPos === slotRole) return 0;
+  if (secondary.includes(slotRole)) return 0;
+
+  // Kanatlar forvet, forvetler kanat (ve MOO) oynayabilir
+  const isWingOrAttackSlot =
+    slotLabel === 'SLK' ||
+    slotLabel === 'SĞK' ||
+    slotLabel === 'SLO' ||
+    slotLabel === 'SĞO' ||
+    slotLabel === 'MOO';
+
+  if (isWingOrAttackSlot && (playerPos === 'FWD' || playerPos === 'MID')) {
+    return 0;
+  }
+
+  // Kanat/hücum profilli orta sahalar da forvet hattında cezasız oynayabilir
+  if (slotRole === 'FWD' && playerPos === 'MID') {
+    if (typeof playerOrPos !== 'string') {
+      const a = playerOrPos.attributes;
+      if (a.pace + a.shooting + a.dribbling >= a.defending * 2.5 + 80) {
+        return 0;
+      }
+    }
+  }
+
+  if (playerPos === 'GK' || slotRole === 'GK') return 26;
+  if (
+    (playerPos === 'DEF' && slotRole === 'MID') ||
+    (playerPos === 'MID' && slotRole === 'DEF') ||
+    (playerPos === 'MID' && slotRole === 'FWD') ||
+    (playerPos === 'FWD' && slotRole === 'MID')
+  ) {
+    return 7;
+  }
+  return 14; // DEF <-> FWD
+}
+
+export function getEffectiveOverall(
+  player: Player,
+  slotRole: Position,
+  slotLabel?: string
+): number {
+  const penalty = getPositionFitPenalty(player, slotRole, slotLabel);
+  return Math.max(35, player.overall - penalty);
+}
+

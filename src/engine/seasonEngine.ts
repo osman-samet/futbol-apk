@@ -10,9 +10,20 @@ import {
   NewsItem,
   Player,
   SeasonHistoryEntry,
+  TeamTrainingFocus,
+  TrainingFocus,
+  TrainingIntensity,
   TrophyRecord,
 } from '../types/game';
 import { simulateFullMatch } from './matchEngine';
+import { getLeagueName } from '../utils/format';
+
+export const ACTIVE_LEAGUE_IDS = [
+  'tr-super-lig',
+  'tr-1-lig',
+  'tr-2-lig-beyaz',
+  'tr-2-lig-kirmizi',
+] as const;
 
 export function generateDoubleRoundRobinFixtures(
   clubIds: string[],
@@ -87,9 +98,18 @@ export function createNewCareer(userClubId: string, managerName: string): Career
     };
   }
 
-  const clubIds = Object.keys(clubs);
-  const fixtures = generateDoubleRoundRobinFixtures(clubIds, 'tr-super-lig');
   const chosen = clubs[userClubId];
+  const userLeagueId = chosen.leagueId;
+  const leagueName = getLeagueName(userLeagueId);
+  const totalWeeks = userLeagueId === 'tr-1-lig' ? 38 : 34;
+  const leagueTeamCount = Object.values(clubs).filter((c) => c.leagueId === userLeagueId).length;
+
+  const fixtures = ACTIVE_LEAGUE_IDS.flatMap((lid) => {
+    const ids = Object.values(clubs)
+      .filter((c) => c.leagueId === lid)
+      .map((c) => c.id);
+    return ids.length > 1 ? generateDoubleRoundRobinFixtures(ids, lid) : [];
+  });
 
   const news: NewsItem[] = [
     {
@@ -107,8 +127,8 @@ export function createNewCareer(userClubId: string, managerName: string): Career
       week: 1,
       season: '2026-27',
       category: 'Lig',
-      title: '2026-27 Türkiye Süper Lig sezonu başlıyor',
-      summary: '18 kulübün 34 hafta boyunca mücadele edeceği yeni sezonda transfer penceresi açık.',
+      title: `2026-27 ${leagueName} sezonu başlıyor`,
+      summary: `${leagueName} bünyesindeki ${leagueTeamCount} kulübün ${totalWeeks} hafta boyunca mücadele edeceği yeni sezonda transfer penceresi açık.`,
       read: false,
     },
   ];
@@ -123,17 +143,17 @@ export function createNewCareer(userClubId: string, managerName: string): Career
     true
   );
 
-  const cupFixtures = createSeasonCupFixtures(clubs, 'tr-super-lig', 1);
+  const cupFixtures = createSeasonCupFixtures(clubs, userLeagueId, 1, userClubId);
 
   return {
     saveId: `save_${Date.now()}`,
     managerName: cleanManager,
     userClubId,
-    leagueId: 'tr-super-lig',
+    leagueId: userLeagueId,
     seasonLabel: '2026-27',
     seasonNumber: 1,
     currentWeek: 1,
-    totalWeeks: 34,
+    totalWeeks,
     clubs,
     players,
     fixtures,
@@ -160,27 +180,36 @@ export function createNewCareer(userClubId: string, managerName: string): Career
 
 export function computeStandings(
   clubs: Record<string, Club>,
-  fixtures: Fixture[]
+  fixtures: Fixture[],
+  leagueId?: string
 ): LeagueStandingRow[] {
   const rows: Record<string, LeagueStandingRow> = {};
 
-  Object.values(clubs).forEach((c) => {
-    rows[c.id] = {
-      clubId: c.id,
-      played: 0,
-      won: 0,
-      drawn: 0,
-      lost: 0,
-      goalsFor: 0,
-      goalsAgainst: 0,
-      goalDifference: 0,
-      points: 0,
-      form: [],
-    };
-  });
+  Object.values(clubs)
+    .filter((c) => !leagueId || c.leagueId === leagueId)
+    .forEach((c) => {
+      rows[c.id] = {
+        clubId: c.id,
+        played: 0,
+        won: 0,
+        drawn: 0,
+        lost: 0,
+        goalsFor: 0,
+        goalsAgainst: 0,
+        goalDifference: 0,
+        points: 0,
+        form: [],
+      };
+    });
 
   const playedFixtures = fixtures
-    .filter((f) => f.played && f.homeGoals !== null && f.awayGoals !== null)
+    .filter(
+      (f) =>
+        f.played &&
+        f.homeGoals !== null &&
+        f.awayGoals !== null &&
+        (!leagueId || f.leagueId === leagueId)
+    )
     .sort((a, b) => a.week - b.week);
 
   for (const f of playedFixtures) {
@@ -321,8 +350,15 @@ function applyMatchResultsToPlayersAndClubs(
       const myGoals = isHome ? hg : ag;
       const oppGoals = isHome ? ag : hg;
 
-      const ticketIncome = isHome ? (fix.attendance ?? 20000) * 28 : 0;
-      const winBonus = myGoals > oppGoals ? 220_000 : myGoals === oppGoals ? 75_000 : 0;
+      const ticketPrice =
+        myClub.leagueId === 'tr-super-lig' ? 28 : myClub.leagueId === 'tr-1-lig' ? 16 : 10;
+      const winBonusAmt =
+        myClub.leagueId === 'tr-super-lig' ? 220_000 : myClub.leagueId === 'tr-1-lig' ? 95_000 : 45_000;
+      const drawBonusAmt =
+        myClub.leagueId === 'tr-super-lig' ? 75_000 : myClub.leagueId === 'tr-1-lig' ? 35_000 : 18_000;
+
+      const ticketIncome = isHome ? (fix.attendance ?? 12000) * ticketPrice : 0;
+      const winBonus = myGoals > oppGoals ? winBonusAmt : myGoals === oppGoals ? drawBonusAmt : 0;
 
       if (ticketIncome > 0) {
         finances.push({
@@ -477,7 +513,7 @@ export function advanceMatchweek(
   ];
 
   // Check board confidence relative to league target after week 8
-  const standings = computeStandings(nextClubs, nextFixtures);
+  const standings = computeStandings(nextClubs, nextFixtures, state.leagueId);
   const myPos = standings.findIndex((r) => r.clubId === state.userClubId) + 1;
   let extraConf = 0;
   const extraNews: NewsItem[] = [...postMatch.news];
@@ -563,22 +599,61 @@ export function advanceMatchweek(
     activeExistingOffers
   );
 
-  // If season just ended (week 34) or manager got sacked, generate year-end manager job offers
+  // If user is in an 18-team division (34 weeks) and season just ended, complete TFF 1. Lig weeks 35..38 cleanly
+  let finalFixtures = nextFixtures;
+  if (week === state.totalWeeks && state.totalWeeks < 38) {
+    for (let extraW = state.totalWeeks + 1; extraW <= 38; extraW++) {
+      const extraSimBatch: Fixture[] = [];
+      finalFixtures = finalFixtures.map((f) => {
+        if (f.week !== extraW || f.played) return f;
+        const sim = simulateFullMatch(f, nextClubs[f.homeClubId], nextClubs[f.awayClubId], nextPlayers);
+        extraSimBatch.push(sim);
+        return sim;
+      });
+      if (extraSimBatch.length > 0) {
+        const extraPost = applyMatchResultsToPlayersAndClubs(
+          extraSimBatch,
+          nextClubs,
+          nextPlayers,
+          state.userClubId,
+          extraW,
+          state.seasonLabel
+        );
+        nextClubs = extraPost.clubs;
+        nextPlayers = extraPost.players;
+      }
+    }
+  }
+
+  // If season just ended (final week) or manager got sacked, award trophies & generate year-end manager job offers
   let nextTrophies = [...(state.trophies ?? [])];
   let nextJobOffers = state.managerJobOffers ?? [];
 
   if (week === state.totalWeeks || isSacked) {
     if (week === state.totalWeeks) {
-      const champClub = nextClubs[standings[0].clubId];
-      nextTrophies = [
-        ...nextTrophies,
-        {
-          seasonLabel: state.seasonLabel,
-          competition: 'Süper Lig',
-          clubId: champClub.id,
-          clubName: champClub.name,
-        },
-      ];
+      const leagueCompMap: Record<string, TrophyRecord['competition']> = {
+        'tr-super-lig': 'Süper Lig',
+        'tr-1-lig': 'TFF 1. Lig',
+        'tr-2-lig-beyaz': 'TFF 2. Lig Beyaz Grup',
+        'tr-2-lig-kirmizi': 'TFF 2. Lig Kırmızı Grup',
+      };
+      for (const lid of ACTIVE_LEAGUE_IDS) {
+        const divStandings = computeStandings(nextClubs, finalFixtures, lid);
+        const champId = divStandings[0]?.clubId;
+        const champClub = champId ? nextClubs[champId] : undefined;
+        if (champClub) {
+          nextTrophies = [
+            ...nextTrophies,
+            {
+              seasonLabel: state.seasonLabel,
+              competition: leagueCompMap[lid] ?? 'Süper Lig',
+              clubId: champClub.id,
+              clubName: champClub.name,
+              wonByUser: champClub.id === state.userClubId,
+            },
+          ];
+        }
+      }
     }
 
     nextJobOffers = generateManagerJobOffers(
@@ -597,7 +672,7 @@ export function advanceMatchweek(
         week,
         season: state.seasonLabel,
         category: 'Yönetim',
-        title: `Diğer Süper Lig kulüplerinden ${nextJobOffers.length} teknik direktörlük teklifi geldi!`,
+        title: `Diğer kulüplerden ${nextJobOffers.length} teknik direktörlük teklifi geldi!`,
         summary: `${nextJobOffers
           .map((o) => nextClubs[o.clubId].name)
           .join(', ')} kulüpleri sezon performansınız sonrası sizinle çalışmak istiyor.`,
@@ -612,7 +687,7 @@ export function advanceMatchweek(
     currentWeek: week + 1,
     clubs: nextClubs,
     players: nextPlayers,
-    fixtures: nextFixtures,
+    fixtures: finalFixtures,
     trophies: nextTrophies,
     incomingOffers: [...newOffers, ...activeExistingOffers].slice(0, 8),
     managerJobOffers: nextJobOffers,
@@ -630,29 +705,100 @@ function transitionToNextSeason(
   targetClubId: string,
   budgetOverride?: number
 ): CareerState {
-  const standings = computeStandings(state.clubs, state.fixtures);
-  const championRow = standings[0];
+  const superStandings = computeStandings(state.clubs, state.fixtures, 'tr-super-lig');
+  const lig1Standings = computeStandings(state.clubs, state.fixtures, 'tr-1-lig');
+  const lig2BeyazStandings = computeStandings(state.clubs, state.fixtures, 'tr-2-lig-beyaz');
+  const lig2KirmiziStandings = computeStandings(state.clubs, state.fixtures, 'tr-2-lig-kirmizi');
+
+  const userDivStandings = computeStandings(state.clubs, state.fixtures, state.leagueId);
+  const championRow = userDivStandings[0];
   const championClub = state.clubs[championRow.clubId];
-  const myPos = standings.findIndex((r) => r.clubId === state.userClubId) + 1;
-  const myRow = standings[myPos - 1];
+  const myPos = userDivStandings.findIndex((r) => r.clubId === state.userClubId) + 1;
+  const myRow = userDivStandings[myPos - 1];
   const prevClub = state.clubs[state.userClubId];
 
-  const topScorer = Object.values(state.players).sort((a, b) => b.goals - a.goals)[0];
-  const prizeMoney = Math.max(2_000_000, Math.round((19 - myPos) * 1_250_000));
+  const divClubIds = new Set(
+    Object.values(state.clubs)
+      .filter((c) => c.leagueId === state.leagueId)
+      .map((c) => c.id)
+  );
+  const topScorer = Object.values(state.players)
+    .filter((p) => p.clubId && divClubIds.has(p.clubId))
+    .sort((a, b) => b.goals - a.goals)[0];
+
+  const tierPrizeMult =
+    state.leagueId === 'tr-super-lig' ? 1 : state.leagueId === 'tr-1-lig' ? 0.35 : 0.14;
+  const divSize = Math.max(18, userDivStandings.length);
+  const prizeMoney = Math.max(
+    state.leagueId === 'tr-super-lig' ? 2_000_000 : state.leagueId === 'tr-1-lig' ? 650_000 : 250_000,
+    Math.round((divSize + 1 - myPos) * 1_250_000 * tierPrizeMult)
+  );
+
+  // Determine Promotion & Relegation moves across all 4 divisions (18 / 20 / 18 / 18)
+  const nextLeagueByClubId: Record<string, string> = {};
+  Object.values(state.clubs).forEach((c) => {
+    nextLeagueByClubId[c.id] = c.leagueId;
+  });
+  const promotedToSuper = new Set<string>();
+  const relegatedTo1Lig = new Set<string>();
+  const promotedTo1Lig = new Set<string>();
+  const relegatedTo2Lig = new Set<string>();
+
+  if (superStandings.length >= 18 && lig1Standings.length >= 20) {
+    superStandings.slice(15, 18).forEach((r) => {
+      nextLeagueByClubId[r.clubId] = 'tr-1-lig';
+      relegatedTo1Lig.add(r.clubId);
+    });
+    lig1Standings.slice(0, 3).forEach((r) => {
+      nextLeagueByClubId[r.clubId] = 'tr-super-lig';
+      promotedToSuper.add(r.clubId);
+    });
+  }
+  if (
+    lig1Standings.length >= 20 &&
+    lig2BeyazStandings.length >= 18 &&
+    lig2KirmiziStandings.length >= 18
+  ) {
+    // 4 teams relegated from 1. Lig (positions 17-20): 2 to Beyaz Grup, 2 to Kirmizi Grup
+    lig1Standings.slice(16, 18).forEach((r) => {
+      nextLeagueByClubId[r.clubId] = 'tr-2-lig-beyaz';
+      relegatedTo2Lig.add(r.clubId);
+    });
+    lig1Standings.slice(18, 20).forEach((r) => {
+      nextLeagueByClubId[r.clubId] = 'tr-2-lig-kirmizi';
+      relegatedTo2Lig.add(r.clubId);
+    });
+    // Top 2 from Beyaz + Top 2 from Kirmizi promote to 1. Lig (4 total)
+    lig2BeyazStandings.slice(0, 2).forEach((r) => {
+      nextLeagueByClubId[r.clubId] = 'tr-1-lig';
+      promotedTo1Lig.add(r.clubId);
+    });
+    lig2KirmiziStandings.slice(0, 2).forEach((r) => {
+      nextLeagueByClubId[r.clubId] = 'tr-1-lig';
+      promotedTo1Lig.add(r.clubId);
+    });
+  }
 
   let outcome: SeasonHistoryEntry['outcome'] = 'Orta Sıra';
   if (state.isSacked) outcome = 'Görevden Alındı';
   else if (myPos === 1) outcome = 'Şampiyon';
-  else if (myPos <= 4) outcome = 'Avrupa Kupası';
+  else if (state.leagueId === 'tr-1-lig' && myPos <= 3) outcome = 'Üst Lige Yükseldi';
+  else if (
+    (state.leagueId === 'tr-2-lig-beyaz' || state.leagueId === 'tr-2-lig-kirmizi') &&
+    myPos <= 2
+  ) {
+    outcome = 'Üst Lige Yükseldi';
+  } else if (state.leagueId === 'tr-super-lig' && myPos <= 4) outcome = 'Avrupa Kupası';
   else if (myPos <= prevClub.targetMinPosition) outcome = 'Hedef Tamamlandı';
-  else if (myPos >= 16) outcome = 'Küme Düştü';
+  else if (state.leagueId === 'tr-super-lig' && myPos >= 16) outcome = 'Küme Düştü';
+  else if (state.leagueId === 'tr-1-lig' && myPos >= 17) outcome = 'Küme Düştü';
 
   const historyEntry: SeasonHistoryEntry = {
     seasonLabel: state.seasonLabel,
     clubId: prevClub.id,
     clubName: prevClub.name,
     finalPosition: myPos,
-    points: myRow.points,
+    points: myRow?.points ?? 0,
     championClubName: championClub.name,
     topScorerName: topScorer?.name ?? '-',
     topScorerGoals: topScorer?.goals ?? 0,
@@ -666,7 +812,7 @@ function transitionToNextSeason(
     if (p.age <= 23 && p.overall < p.potential) {
       nextOvr = Math.min(p.potential, p.overall + 2);
     } else if (p.age >= 32) {
-      nextOvr = Math.max(58, p.overall - 1);
+      nextOvr = Math.max(54, p.overall - 1);
     }
 
     let nextClubId = p.clubId;
@@ -693,6 +839,7 @@ function transitionToNextSeason(
       injuryWeeks: 0,
       suspendedMatches: 0,
       condition: 98,
+      seasonTrainingGains: 0,
     };
   });
 
@@ -700,13 +847,47 @@ function transitionToNextSeason(
   Object.values(state.clubs).forEach((c) => {
     const isPrevUser = c.id === state.userClubId;
     const isNewUser = c.id === targetClubId;
-    const bonus = isPrevUser ? prizeMoney : Math.round(3_500_000 + c.reputation * 60_000);
+    const nextLeagueId = nextLeagueByClubId[c.id] ?? c.leagueId;
+    const clubTierMult =
+      nextLeagueId === 'tr-super-lig' ? 1 : nextLeagueId === 'tr-1-lig' ? 0.35 : 0.14;
+    const bonus = isPrevUser
+      ? prizeMoney
+      : Math.round((3_500_000 + c.reputation * 60_000) * clubTierMult);
+
     const clubPs = Object.values(nextPlayers).filter((p) => p.clubId === c.id);
     const { startingXIIds, benchIds } = autoSelectLineup(clubPs, c.tactics.formation);
-    const baseTransferBudget = Math.max(c.transferBudget, Math.round(bonus * 0.75 + c.reputation * 90_000));
+    const baseTransferBudget = Math.max(
+      c.transferBudget,
+      Math.round((bonus * 0.75 + c.reputation * 90_000) * clubTierMult)
+    );
+
+    let nextObjective = c.seasonObjective;
+    let nextTargetPos = c.targetMinPosition;
+    let nextRep = c.reputation;
+    if (promotedToSuper.has(c.id)) {
+      nextObjective = "Süper Lig'de Kalıcı Olmak";
+      nextTargetPos = 14;
+      nextRep = Math.min(90, c.reputation + 2);
+    } else if (relegatedTo1Lig.has(c.id)) {
+      nextObjective = "Süper Lig'e Yeniden Yükselmek";
+      nextTargetPos = 3;
+      nextRep = Math.max(58, c.reputation - 2);
+    } else if (promotedTo1Lig.has(c.id)) {
+      nextObjective = "TFF 1. Lig'de Kalıcı Olmak";
+      nextTargetPos = 14;
+      nextRep = Math.min(82, c.reputation + 2);
+    } else if (relegatedTo2Lig.has(c.id)) {
+      nextObjective = "TFF 1. Lig'e Yeniden Yükselmek";
+      nextTargetPos = 2;
+      nextRep = Math.max(56, c.reputation - 2);
+    }
 
     nextClubs[c.id] = {
       ...c,
+      leagueId: nextLeagueId,
+      reputation: nextRep,
+      seasonObjective: nextObjective,
+      targetMinPosition: nextTargetPos,
       managerName: isNewUser ? state.managerName : isPrevUser && !isNewUser ? 'Yeni Teknik Direktör' : c.managerName,
       balance: c.balance + bonus,
       transferBudget: isNewUser && budgetOverride ? Math.max(baseTransferBudget, budgetOverride) : baseTransferBudget,
@@ -719,33 +900,45 @@ function transitionToNextSeason(
 
   const nextStartYear = 2026 + state.seasonNumber;
   const nextSeasonLabel = `${nextStartYear}-${String((nextStartYear + 1) % 100).padStart(2, '0')}`;
-  const nextFixtures = generateDoubleRoundRobinFixtures(Object.keys(nextClubs), state.leagueId);
+  const nextFixtures = ACTIVE_LEAGUE_IDS.flatMap((lid) => {
+    const ids = Object.values(nextClubs)
+      .filter((c) => c.leagueId === lid)
+      .map((c) => c.id);
+    return ids.length > 1 ? generateDoubleRoundRobinFixtures(ids, lid) : [];
+  });
 
+  const targetClub = nextClubs[targetClubId];
+  const nextUserLeagueId = targetClub.leagueId;
+  const nextTotalWeeks = nextUserLeagueId === 'tr-1-lig' ? 38 : 34;
+  const superCupChampionId = superStandings[0]?.clubId ?? championClub.id;
   const cupTrophy = (state.trophies ?? [])
     .slice()
     .reverse()
     .find((t) => t.seasonLabel === state.seasonLabel && t.competition === 'Türkiye Kupası');
   const superCupRunnerUp =
-    cupTrophy && cupTrophy.clubId !== championClub.id
+    cupTrophy && cupTrophy.clubId !== superCupChampionId
       ? cupTrophy.clubId
-      : standings[1]?.clubId ?? championClub.id;
+      : superStandings[1]?.clubId ?? championClub.id;
   const nextCupFixtures = createSeasonCupFixtures(
     nextClubs,
-    state.leagueId,
+    nextUserLeagueId,
     state.seasonNumber + 1,
-    championClub.id,
+    targetClubId,
+    superCupChampionId,
     superCupRunnerUp
   );
 
-  const targetClub = nextClubs[targetClubId];
   const switchedClub = targetClubId !== state.userClubId;
+  const nextLeagueName = getLeagueName(nextUserLeagueId);
 
   return {
     ...state,
     userClubId: targetClubId,
+    leagueId: nextUserLeagueId,
     seasonLabel: nextSeasonLabel,
     seasonNumber: state.seasonNumber + 1,
     currentWeek: 1,
+    totalWeeks: nextTotalWeeks,
     clubs: nextClubs,
     players: nextPlayers,
     fixtures: nextFixtures,
@@ -759,9 +952,13 @@ function transitionToNextSeason(
         category: switchedClub ? ('Yönetim' as const) : ('Lig' as const),
         title: switchedClub
           ? `${targetClub.name}, yeni teknik direktörü ${state.managerName} ile sözleşme imzaladı!`
-          : `${nextSeasonLabel} Süper Lig Sezonu Başladı!`,
+          : `${nextSeasonLabel} ${nextLeagueName} Sezonu Başladı!`,
         summary: switchedClub
-          ? `Geçen sezonki başarısının ardından ${state.managerName}, yeni sezonda ${targetClub.name} takımının başına geçti.`
+          ? `Geçen sezonki başarısının ardından ${state.managerName}, yeni sezonda ${nextLeagueName} ekiplerinden ${targetClub.name} takımının başına geçti.`
+          : promotedToSuper.has(targetClubId) || promotedTo1Lig.has(targetClubId)
+          ? `Üst lige yükselme başarısının ardından ${targetClub.name}, yeni sezonda ${nextLeagueName} sahnesinde mücadele edecek!`
+          : relegatedTo1Lig.has(targetClubId) || relegatedTo2Lig.has(targetClubId)
+          ? `Küme düşmenin ardından ${targetClub.name}, yeni sezonda ${nextLeagueName}'de yeniden yükseliş hedefiyle başlıyor.`
           : `Geçen sezonun şampiyonu ${championClub.name} oldu. ${targetClub.name} ${prizeMoney.toLocaleString('tr-TR')} € ödül geliriyle yeni sezona giriyor.`,
         clubId: targetClubId,
         read: false,
@@ -782,6 +979,8 @@ function transitionToNextSeason(
       ...state.finances,
     ].slice(0, 100),
     history: [historyEntry, ...state.history],
+    lastTrainingWeek: undefined,
+    lastTrainingReport: undefined,
     isSacked: false,
     lastSavedAt: new Date().toISOString(),
   };
@@ -902,9 +1101,9 @@ function simulateAiClubTransfers(
   const nextPlayers = { ...players };
   const transferNews: NewsItem[] = [];
 
-  // Active transfer windows: weeks 1-9 and 18-24 (2 transfers/week), otherwise ~45% chance of 1 deal
+  // Active transfer windows: weeks 1-9 and 18-24 (4 transfers/week across 3 divisions)
   const inWindow = (week >= 1 && week <= 9) || (week >= 18 && week <= 24);
-  const attempts = inWindow ? 2 : Math.random() < 0.45 ? 1 : 0;
+  const attempts = inWindow ? 4 : Math.random() < 0.65 ? 2 : 0;
   if (attempts === 0) return { clubs: nextClubs, players: nextPlayers, transferNews };
 
   const aiClubs = Object.values(nextClubs).filter((c) => c.id !== userClubId);
@@ -913,7 +1112,7 @@ function simulateAiClubTransfers(
     const buyers = aiClubs
       .filter((c) => {
         const count = Object.values(nextPlayers).filter((p) => p.clubId === c.id).length;
-        return count < 26 && c.transferBudget >= 800_000;
+        return count < 26 && c.transferBudget >= 250_000;
       })
       .sort(() => Math.random() - 0.5);
 
@@ -924,13 +1123,13 @@ function simulateAiClubTransfers(
     const candidates = Object.values(nextPlayers).filter((p) => {
       if (p.clubId === buyer.id || p.clubId === userClubId) return false;
       if (p.injuryWeeks > 0) return false;
-      if (p.clubId === null) return p.overall >= 68;
+      if (p.clubId === null) return p.overall >= 58;
       const sellerCount = Object.values(nextPlayers).filter((sp) => sp.clubId === p.clubId).length;
       if (sellerCount <= 17) return false;
       const seller = nextClubs[p.clubId];
       if (!seller) return false;
       const maxFee = p.marketValue * (p.isTransferListed ? 0.9 : 1.1);
-      return maxFee <= buyer.transferBudget * 0.85 && p.overall >= 69 && buyer.reputation >= seller.reputation - 18;
+      return maxFee <= buyer.transferBudget * 0.85 && p.overall >= 58 && buyer.reputation >= seller.reputation - 14;
     });
 
     if (candidates.length === 0) continue;
@@ -1019,6 +1218,12 @@ function generateWeeklyIncomingOffers(
     return { newOffers, offerNews };
   }
 
+  const userClub = clubs[userClubId];
+  const minStarOvr =
+    userClub?.leagueId === 'tr-super-lig' ? 71 : userClub?.leagueId === 'tr-1-lig' ? 66 : 60;
+  const minPot =
+    userClub?.leagueId === 'tr-super-lig' ? 78 : userClub?.leagueId === 'tr-1-lig' ? 72 : 66;
+
   const alreadyTargeted = new Set(existingOffers.map((o) => o.playerId));
   const listedCandidates = userRoster.filter(
     (p) => p.isTransferListed && !alreadyTargeted.has(p.id) && p.injuryWeeks === 0
@@ -1027,7 +1232,7 @@ function generateWeeklyIncomingOffers(
     (p) =>
       !p.isTransferListed &&
       !alreadyTargeted.has(p.id) &&
-      (p.overall >= 71 || p.potential >= 78) &&
+      (p.overall >= minStarOvr || p.potential >= minPot) &&
       p.injuryWeeks === 0
   );
 
@@ -1102,8 +1307,8 @@ function createSingleIncomingOffer(
     ? 0.92 + Math.random() * 0.16
     : 1.02 + Math.random() * 0.22;
 
-  const rawFee = Math.round((player.marketValue * multiplier) / 50_000) * 50_000;
-  const offeredFee = Math.max(150_000, rawFee);
+  const rawFee = Math.round((player.marketValue * multiplier) / 25_000) * 25_000;
+  const offeredFee = Math.max(75_000, rawFee);
 
   return {
     id: `offer_${player.id}_${buyer.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
@@ -1179,15 +1384,48 @@ const CUP_ROUND_WEEK_THRESHOLDS: Record<number, number> = {
   5: 28, // After Week 28
 };
 
+function getTurkishCupEntrants(clubs: Record<string, Club>, userClubId?: string): Club[] {
+  const allClubs = Object.values(clubs);
+  if (allClubs.length <= 18) {
+    return allClubs.sort((a, b) => a.reputation - b.reputation);
+  }
+
+  const superClubs = allClubs
+    .filter((c) => c.leagueId === 'tr-super-lig')
+    .sort((a, b) => b.reputation - a.reputation)
+    .slice(0, 10);
+  const lig1Clubs = allClubs
+    .filter((c) => c.leagueId === 'tr-1-lig')
+    .sort((a, b) => b.reputation - a.reputation)
+    .slice(0, 4);
+  const lig2BeyazClubs = allClubs
+    .filter((c) => c.leagueId === 'tr-2-lig-beyaz' || c.leagueId === 'tr-2-lig')
+    .sort((a, b) => b.reputation - a.reputation)
+    .slice(0, 2);
+  const lig2KirmiziClubs = allClubs
+    .filter((c) => c.leagueId === 'tr-2-lig-kirmizi')
+    .sort((a, b) => b.reputation - a.reputation)
+    .slice(0, 2);
+
+  const pool = [...superClubs, ...lig1Clubs, ...lig2BeyazClubs, ...lig2KirmiziClubs];
+  if (userClubId && clubs[userClubId] && !pool.some((c) => c.id === userClubId)) {
+    pool.pop();
+    pool.push(clubs[userClubId]);
+  }
+
+  return pool.slice(0, 18).sort((a, b) => a.reputation - b.reputation);
+}
+
 export function createSeasonCupFixtures(
   clubs: Record<string, Club>,
   leagueId: string,
   seasonNumber: number,
+  userClubId?: string,
   superCupHomeId?: string,
   superCupAwayId?: string
 ): Fixture[] {
-  const byRepAsc = Object.values(clubs).sort((a, b) => a.reputation - b.reputation);
-  // Bottom 4 play Ön Eleme (2 ties -> 2 winners join top 14 in Son 16)
+  const byRepAsc = getTurkishCupEntrants(clubs, userClubId);
+  // Bottom 4 play Ön Eleme (2 ties -> 2 winners join 14 clubs in Son 16)
   const prelimClubs = byRepAsc.slice(0, 4);
   const fixtures: Fixture[] = [];
 
@@ -1299,7 +1537,8 @@ function generateNextTurkishCupRound(
   clubs: Record<string, Club>,
   leagueId: string,
   seasonNumber: number,
-  completedRound: number
+  completedRound: number,
+  userClubId?: string
 ): Fixture[] {
   if (completedRound >= 5) return [];
 
@@ -1308,9 +1547,15 @@ function generateNextTurkishCupRound(
 
   let entrants: string[] = [];
   if (completedRound === 1) {
-    // 2 Ön Eleme winners + top 14 clubs by reputation = 16 clubs
-    const byRepAsc = Object.values(clubs).sort((a, b) => a.reputation - b.reputation);
-    const direct14 = byRepAsc.slice(4).map((c) => c.id);
+    // 2 Ön Eleme winners + 14 remaining cup entrants = 16 clubs
+    const r1ClubIds = new Set(
+      completedFixtures.flatMap((f) => [f.homeClubId, f.awayClubId])
+    );
+    const pool = getTurkishCupEntrants(clubs, userClubId);
+    const direct14 = pool
+      .filter((c) => !r1ClubIds.has(c.id))
+      .slice(0, 14)
+      .map((c) => c.id);
     entrants = [...roundWinners, ...direct14];
   } else {
     entrants = [...roundWinners];
@@ -1464,6 +1709,7 @@ function runCupBatch(state: CareerState, targetRound: number, targetAfterWeek: n
         competition: compName,
         clubId: winnerId,
         clubName: winnerClub.name,
+        wonByUser: winnerId === state.userClubId,
       });
       newNews.push({
         id: `news_trophy_${fix.id}`,
@@ -1487,7 +1733,8 @@ function runCupBatch(state: CareerState, targetRound: number, targetAfterWeek: n
       nextClubs,
       state.leagueId,
       state.seasonNumber,
-      targetRound
+      targetRound,
+      state.userClubId
     );
   }
 
@@ -1545,6 +1792,10 @@ export function advanceCupMatch(state: CareerState, playedUserCupFixture: Fixtur
 // YIL SONU TEKNİK DİREKTÖRLÜK TEKLİFLERİ
 // ============================================================================
 
+function isSecondLigId(leagueId: string): boolean {
+  return leagueId === 'tr-2-lig-beyaz' || leagueId === 'tr-2-lig-kirmizi' || leagueId === 'tr-2-lig';
+}
+
 function generateManagerJobOffers(
   clubs: Record<string, Club>,
   userClubId: string,
@@ -1557,29 +1808,96 @@ function generateManagerJobOffers(
   const userClub = clubs[userClubId];
   const wonTrophy = trophies.some((t) => t.seasonLabel === seasonLabel && t.clubId === userClubId);
   const overachieved = targetMinPos - finalRank;
+  const userLeague = userClub.leagueId;
+  const inSecondLig = isSecondLigId(userLeague);
+  const inFirstLig = userLeague === 'tr-1-lig';
 
   const otherClubs = Object.values(clubs).filter((c) => c.id !== userClubId);
-  let candidates: Club[];
+  let candidates: Club[] = [];
 
-  if (!isSacked && (finalRank <= 3 || wonTrophy || overachieved >= 4)) {
-    // Elite & upper-table clubs pursue successful manager
-    candidates = otherClubs
-      .filter((c) => c.reputation >= 74)
-      .sort((a, b) => b.reputation - a.reputation);
-  } else if (!isSacked && finalRank <= targetMinPos + 2) {
-    // Comparable or slightly bigger ambitious clubs offer projects
-    candidates = otherClubs
-      .filter((c) => c.reputation >= Math.max(66, userClub.reputation - 5) && c.reputation <= userClub.reputation + 10)
-      .sort((a, b) => b.reputation - a.reputation);
+  if (inSecondLig) {
+    // 2. Lig -> gradual progression: ONLY 2. Lig or lower/mid 1. Lig (NEVER Süper Lig)
+    if (!isSacked && (finalRank <= 2 || wonTrophy || overachieved >= 4)) {
+      const lig1StepUps = otherClubs
+        .filter((c) => c.leagueId === 'tr-1-lig' && c.reputation <= 71)
+        .sort((a, b) => b.reputation - a.reputation);
+      const top2Lig = otherClubs
+        .filter((c) => isSecondLigId(c.leagueId) && c.reputation >= 61)
+        .sort((a, b) => b.reputation - a.reputation);
+      candidates = [...lig1StepUps.slice(0, 4), ...top2Lig.slice(0, 2)];
+    } else if (!isSacked && finalRank <= targetMinPos + 2) {
+      candidates = otherClubs
+        .filter(
+          (c) =>
+            (isSecondLigId(c.leagueId) && c.reputation >= Math.max(55, userClub.reputation - 3)) ||
+            (c.leagueId === 'tr-1-lig' && c.reputation <= 67)
+        )
+        .sort((a, b) => b.reputation - a.reputation);
+    } else {
+      candidates = otherClubs
+        .filter((c) => isSecondLigId(c.leagueId) && c.reputation <= userClub.reputation + 2)
+        .sort((a, b) => b.reputation - a.reputation);
+    }
+  } else if (inFirstLig) {
+    // 1. Lig -> gradual progression: NEVER Big 4 or top Süper Lig giants (rep >= 78)
+    if (!isSacked && (finalRank <= 3 || wonTrophy || overachieved >= 4)) {
+      const lowerMidSuper = otherClubs
+        .filter((c) => c.leagueId === 'tr-super-lig' && c.reputation <= 77)
+        .sort((a, b) => b.reputation - a.reputation);
+      const upper1Lig = otherClubs
+        .filter((c) => c.leagueId === 'tr-1-lig' && c.reputation >= 68)
+        .sort((a, b) => b.reputation - a.reputation);
+      candidates = [...lowerMidSuper.slice(0, 4), ...upper1Lig.slice(0, 2)];
+    } else if (!isSacked && finalRank <= targetMinPos + 2) {
+      candidates = otherClubs
+        .filter(
+          (c) =>
+            (c.leagueId === 'tr-1-lig' && c.reputation >= Math.max(64, userClub.reputation - 4)) ||
+            (c.leagueId === 'tr-super-lig' && c.reputation <= 74)
+        )
+        .sort((a, b) => b.reputation - a.reputation);
+    } else {
+      candidates = otherClubs
+        .filter(
+          (c) =>
+            (c.leagueId === 'tr-1-lig' && c.reputation <= userClub.reputation + 1) ||
+            (isSecondLigId(c.leagueId) && c.reputation >= 62)
+        )
+        .sort((a, b) => b.reputation - a.reputation);
+    }
   } else {
-    // Struggled or sacked: lower-mid tier clubs offer fresh start
-    candidates = otherClubs
-      .filter((c) => c.reputation <= 76)
-      .sort((a, b) => a.reputation - b.reputation);
+    // Süper Lig
+    if (!isSacked && (finalRank <= 4 || wonTrophy || overachieved >= 4)) {
+      candidates = otherClubs
+        .filter(
+          (c) =>
+            c.leagueId === 'tr-super-lig' &&
+            c.reputation >= Math.max(73, userClub.reputation - 3)
+        )
+        .sort((a, b) => b.reputation - a.reputation);
+    } else if (!isSacked && finalRank <= targetMinPos + 2) {
+      candidates = otherClubs
+        .filter(
+          (c) =>
+            (c.leagueId === 'tr-super-lig' && c.reputation <= userClub.reputation + 4) ||
+            (c.leagueId === 'tr-1-lig' && c.reputation >= 70)
+        )
+        .sort((a, b) => b.reputation - a.reputation);
+    } else {
+      candidates = otherClubs
+        .filter(
+          (c) =>
+            (c.leagueId === 'tr-super-lig' && c.reputation <= Math.min(76, userClub.reputation)) ||
+            (c.leagueId === 'tr-1-lig' && c.reputation >= 68)
+        )
+        .sort((a, b) => b.reputation - a.reputation);
+    }
   }
 
   if (candidates.length === 0) {
-    candidates = otherClubs.sort((a, b) => b.reputation - a.reputation);
+    candidates = otherClubs
+      .filter((c) => c.leagueId === userClub.leagueId)
+      .sort((a, b) => b.reputation - a.reputation);
   }
 
   // Pick up to 3 varied clubs
@@ -1590,9 +1908,13 @@ function generateManagerJobOffers(
     const prestigeLabel =
       c.reputation >= 84
         ? 'Şampiyonluk Projesi'
-        : c.reputation >= 76
-        ? 'Avrupa Kupası Hedefi'
-        : 'Yeni Yapılanma';
+        : c.leagueId === 'tr-super-lig'
+        ? 'Süper Lig Projesi'
+        : c.leagueId === 'tr-1-lig'
+        ? "1. Lig'den Zirveye"
+        : c.leagueId === 'tr-2-lig-beyaz'
+        ? '2. Lig Beyaz Grup Hedefi'
+        : '2. Lig Kırmızı Grup Hedefi';
 
     const reason = isSacked
       ? `${c.name} yönetimi tecrübenize güvenerek yeni sezonda yeniden yapılanma için size görev teklif ediyor.`
@@ -1605,10 +1927,136 @@ function generateManagerJobOffers(
     return {
       id: `job_${c.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       clubId: c.id,
-      offeredTransferBudget: Math.max(2_500_000, budgetBoost),
+      offeredTransferBudget: Math.max(850_000, budgetBoost),
       seasonObjective: c.seasonObjective,
       prestigeLabel,
       reason,
     };
   });
 }
+
+// ============================================================================
+// FUTBOLCU ANTRENMAN SİSTEMİ (DENGELİ VE GERÇEKÇİ OVL GELİŞİMİ)
+// ============================================================================
+
+function getEffectiveTrainingAttribute(
+  player: Player,
+  teamFocus: TeamTrainingFocus
+): TrainingFocus {
+  if (player.trainingFocus && player.trainingFocus !== 'balanced') {
+    return player.trainingFocus;
+  }
+  if (player.position === 'GK' && (teamFocus === 'goalkeeping' || teamFocus === 'balanced')) {
+    return 'goalkeeping';
+  }
+  switch (teamFocus) {
+    case 'attack':
+      return player.position === 'FWD' ? 'shooting' : 'dribbling';
+    case 'midfield':
+      return 'passing';
+    case 'defense':
+      return 'defending';
+    case 'fitness':
+      return 'physical';
+    case 'goalkeeping':
+      return player.position === 'GK' ? 'goalkeeping' : 'physical';
+    default:
+      if (player.position === 'GK') return 'goalkeeping';
+      if (player.position === 'DEF') return 'defending';
+      if (player.position === 'MID') return 'passing';
+      return 'shooting';
+  }
+}
+
+export function runWeeklyTrainingSession(state: CareerState): CareerState {
+  if (state.currentWeek > state.totalWeeks) return state;
+  if (state.lastTrainingWeek === state.currentWeek) return state;
+
+  const teamFocus: TeamTrainingFocus = state.teamTrainingFocus ?? 'balanced';
+  const intensity: TrainingIntensity = state.trainingIntensity ?? 'normal';
+
+  const intensityMult = intensity === 'light' ? 0.65 : intensity === 'intense' ? 1.4 : 1.0;
+  const condDelta = intensity === 'light' ? 4 : intensity === 'intense' ? -6 : -2;
+
+  const nextPlayers = { ...state.players };
+  const report: string[] = [];
+
+  Object.values(nextPlayers).forEach((p) => {
+    if (p.clubId !== state.userClubId) return;
+    if (p.injuryWeeks > 0) return;
+
+    const nextCond = Math.max(55, Math.min(100, Math.round(p.condition + condDelta)));
+    const headroom = Math.max(0, p.potential - p.overall);
+    const seasonGains = p.seasonTrainingGains ?? 0;
+
+    let baseXp = 4;
+    if (p.age <= 21) baseXp = 15 + Math.min(10, headroom * 1.1);
+    else if (p.age <= 25) baseXp = 11 + Math.min(7, headroom * 0.85);
+    else if (p.age <= 29) baseXp = 7 + Math.min(4, headroom * 0.6);
+    else baseXp = 3;
+
+    const hasPersonalFocus = Boolean(p.trainingFocus && p.trainingFocus !== 'balanced');
+    const matchesTeam =
+      (teamFocus === 'attack' && p.position === 'FWD') ||
+      (teamFocus === 'midfield' && p.position === 'MID') ||
+      (teamFocus === 'defense' && p.position === 'DEF') ||
+      (teamFocus === 'goalkeeping' && p.position === 'GK');
+
+    const focusBonus = (hasPersonalFocus ? 1.2 : 1.0) * (matchesTeam ? 1.15 : 1.0);
+    const gainedXp = Math.round(baseXp * intensityMult * focusBonus);
+
+    let nextXp = (p.trainingXp ?? 0) + gainedXp;
+    let nextOvr = p.overall;
+    let nextSeasonGains = seasonGains;
+    let nextValue = p.marketValue;
+    const nextAttrs = { ...p.attributes };
+
+    const hardOvrCap = Math.min(95, p.potential + 1);
+    // Max +3 OVL growth per season via training so progression stays realistic
+    if (nextXp >= 100 && nextOvr < hardOvrCap && nextSeasonGains < 3) {
+      nextXp -= 100;
+      nextOvr += 1;
+      nextSeasonGains += 1;
+      nextValue = Math.round((p.marketValue * 1.04) / 25_000) * 25_000;
+
+      const attrKey = getEffectiveTrainingAttribute(p, teamFocus);
+      if (attrKey === 'balanced') {
+        nextAttrs.passing = Math.min(99, nextAttrs.passing + 1);
+        nextAttrs.stamina = Math.min(99, nextAttrs.stamina + 1);
+      } else {
+        nextAttrs[attrKey] = Math.min(99, nextAttrs[attrKey] + 1);
+        if (attrKey === 'physical') {
+          nextAttrs.stamina = Math.min(99, nextAttrs.stamina + 1);
+        }
+      }
+
+      report.push(`${p.name} antrenmanla +1 OVL gelişti (Yeni Güç: ${nextOvr})`);
+    } else if (nextXp >= 100) {
+      // At cap: still grant minor attribute sharpness up to 99 without inflating OVL endlessly
+      nextXp = 95;
+    }
+
+    nextPlayers[p.id] = {
+      ...p,
+      condition: nextCond,
+      trainingXp: nextXp,
+      overall: nextOvr,
+      seasonTrainingGains: nextSeasonGains,
+      marketValue: nextValue,
+      attributes: nextAttrs,
+    };
+  });
+
+  if (report.length === 0) {
+    report.push('Takım haftalık antrenmanı tamamladı; oyuncuların gelişim puanları güncellendi.');
+  }
+
+  return {
+    ...state,
+    players: nextPlayers,
+    lastTrainingWeek: state.currentWeek,
+    lastTrainingReport: report,
+    lastSavedAt: new Date().toISOString(),
+  };
+}
+

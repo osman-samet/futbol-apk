@@ -1,5 +1,6 @@
 import { Club, FormationName, LeagueConfig, Player, PlayerAttributes, Position, Tactics } from '../types/game';
-import { FORMATIONS } from './formations';
+import { FORMATIONS, getPositionFitPenalty } from './formations';
+import { LOWER_LEAGUE_CLUB_SEEDS } from './lowerLeagues2025_26';
 
 export const LEAGUE_CATALOG: LeagueConfig[] = [
   {
@@ -9,7 +10,34 @@ export const LEAGUE_CATALOG: LeagueConfig[] = [
     season: '2026-27',
     teamCount: 18,
     status: 'active',
-    description: '18 kulüplü, 34 haftalık çift devreli resmi lig formatı.',
+    description: '18 kulüplü, 34 haftalık en üst kademe Türkiye ligi.',
+  },
+  {
+    id: 'tr-1-lig',
+    name: 'TFF 1. Lig',
+    country: 'Türkiye',
+    season: '2026-27',
+    teamCount: 20,
+    status: 'active',
+    description: '20 kulüplü, 38 haftalık Süper Lig\'e yükselme mücadelesi verilen 1. Lig.',
+  },
+  {
+    id: 'tr-2-lig-beyaz',
+    name: 'TFF 2. Lig Beyaz Grup',
+    country: 'Türkiye',
+    season: '2026-27',
+    teamCount: 18,
+    status: 'active',
+    description: '18 kulüplü TFF 2. Lig Beyaz Grup mücadelesi.',
+  },
+  {
+    id: 'tr-2-lig-kirmizi',
+    name: 'TFF 2. Lig Kırmızı Grup',
+    country: 'Türkiye',
+    season: '2026-27',
+    teamCount: 18,
+    status: 'active',
+    description: '18 kulüplü TFF 2. Lig Kırmızı Grup mücadelesi.',
   },
   {
     id: 'en-premier-league',
@@ -120,10 +148,11 @@ function calcWeeklyWage(ovr: number, marketValue: number): number {
   return Math.max(3500, Math.round((marketValue * 0.0042 + Math.pow(Math.max(1, ovr - 55), 1.8) * 140) / 500) * 500);
 }
 
-interface RawPlayerInput {
+export interface RawPlayerInput {
   name: string;
   age: number;
   position: Position;
+  secondaryPositions?: Position[];
   shirt: number;
   nat: string;
   ovr: number;
@@ -132,16 +161,19 @@ interface RawPlayerInput {
   isAcademy?: boolean;
 }
 
-function createPlayer(clubId: string | null, raw: RawPlayerInput): Player {
+function createPlayer(clubId: string | null, raw: RawPlayerInput, leagueId = 'tr-super-lig'): Player {
   const id = `pl_${pSeq++}`;
   const pot = raw.pot ?? Math.min(94, raw.age <= 22 ? raw.ovr + 7 : raw.age <= 25 ? raw.ovr + 3 : raw.ovr);
   const marketValue = calcMarketValue(raw.ovr, raw.age, pot);
   const wage = calcWeeklyWage(raw.ovr, marketValue);
+  const leagueLabel =
+    leagueId === 'tr-1-lig' ? 'TFF 1. Lig' : leagueId === 'tr-2-lig' ? 'TFF 2. Lig' : 'Süper Lig';
   return {
     id,
     name: raw.name,
     age: raw.age,
     position: raw.position,
+    secondaryPositions: raw.secondaryPositions,
     shirtNumber: raw.shirt,
     nationality: raw.nat,
     clubId,
@@ -171,7 +203,7 @@ function createPlayer(clubId: string | null, raw: RawPlayerInput): Player {
     isAcademyProspect: !!raw.isAcademy,
     dataSourceNote: raw.isAcademy
       ? 'Altyapı Oyuncusu (Kadro derinliği tamamlama)'
-      : '2026-27 Doğrulanmış Süper Lig Kadrosu',
+      : `2026-27 Doğrulanmış ${leagueLabel} Kadrosu`,
   };
 }
 
@@ -189,6 +221,11 @@ export function autoSelectLineup(
 
   for (const slot of slots) {
     let chosen = eligible.find((p) => !used.has(p.id) && p.position === slot.role);
+    if (!chosen) {
+      chosen = eligible.find(
+        (p) => !used.has(p.id) && getPositionFitPenalty(p, slot.role, slot.label) === 0
+      );
+    }
     if (!chosen) {
       chosen = eligible.find((p) => !used.has(p.id) && (slot.role === 'GK' || p.position !== 'GK'));
     }
@@ -219,8 +256,9 @@ export function autoSelectLineup(
   return { startingXIIds, benchIds };
 }
 
-interface RawClubSeed {
+export interface RawClubSeed {
   id: string;
+  leagueId?: string;
   name: string;
   shortName: string;
   city: string;
@@ -374,7 +412,7 @@ const RAW_CLUBS: RawClubSeed[] = [
       { name: 'Wilfred Ndidi', age: 30, position: 'MID', shirt: 6, nat: 'Nijerya', ovr: 80 },
       { name: 'Fabio Miretti', age: 23, position: 'MID', shirt: 8, nat: 'İtalya', ovr: 78, pot: 84 },
       { name: 'Demir Ege Tıknaz', age: 22, position: 'MID', shirt: 27, nat: 'Türkiye', ovr: 74, pot: 82 },
-      { name: 'Milot Rashica', age: 30, position: 'MID', shirt: 7, nat: 'Kosova', ovr: 78 },
+      { name: 'Milot Rashica', age: 30, position: 'MID', secondaryPositions: ['FWD'], shirt: 7, nat: 'Kosova', ovr: 78 },
       { name: 'Ernest Poku', age: 22, position: 'MID', shirt: 17, nat: 'Hollanda', ovr: 76, pot: 83 },
       { name: 'Leandro Trossard', age: 32, position: 'FWD', shirt: 11, nat: 'Belçika', ovr: 82 },
       { name: 'Tammy Abraham', age: 29, position: 'FWD', shirt: 9, nat: 'İngiltere', ovr: 81 },
@@ -600,14 +638,14 @@ const RAW_CLUBS: RawClubSeed[] = [
       { name: 'Sofyan Amrabat', age: 30, position: 'MID', shirt: 34, nat: 'Fas', ovr: 80 },
       { name: 'İsmail Yüksek', age: 27, position: 'MID', shirt: 5, nat: 'Türkiye', ovr: 79, pot: 82 },
       { name: 'Sebastian Szymański', age: 27, position: 'MID', shirt: 53, nat: 'Polonya', ovr: 80, pot: 83 },
-      { name: 'İrfan Can Kahveci', age: 31, position: 'MID', shirt: 17, nat: 'Türkiye', ovr: 78 },
-      { name: 'Dušan Tadić', age: 38, position: 'MID', shirt: 10, nat: 'Sırbistan', ovr: 79 },
-      { name: 'Mason Greenwood', age: 25, position: 'FWD', shirt: 11, nat: 'İngiltere', ovr: 84, pot: 88 },
-      { name: 'Anderson Talisca', age: 32, position: 'FWD', shirt: 94, nat: 'Brezilya', ovr: 83 },
+      { name: 'İrfan Can Kahveci', age: 31, position: 'MID', secondaryPositions: ['FWD'], shirt: 17, nat: 'Türkiye', ovr: 78 },
+      { name: 'Dušan Tadić', age: 38, position: 'MID', secondaryPositions: ['FWD'], shirt: 10, nat: 'Sırbistan', ovr: 79 },
+      { name: 'Mason Greenwood', age: 25, position: 'FWD', secondaryPositions: ['MID'], shirt: 11, nat: 'İngiltere', ovr: 84, pot: 88 },
+      { name: 'Anderson Talisca', age: 32, position: 'FWD', secondaryPositions: ['MID'], shirt: 94, nat: 'Brezilya', ovr: 83 },
       { name: 'Youssef En-Nesyri', age: 29, position: 'FWD', shirt: 19, nat: 'Fas', ovr: 82 },
       { name: 'Vedat Muriqi', age: 32, position: 'FWD', shirt: 9, nat: 'Kosova', ovr: 80 },
       { name: 'Sidiki Chérif', age: 20, position: 'FWD', shirt: 20, nat: 'Fransa', ovr: 76, pot: 85 },
-      { name: 'Oğuz Aydın', age: 26, position: 'FWD', shirt: 70, nat: 'Türkiye', ovr: 77, pot: 81 },
+      { name: 'Oğuz Aydın', age: 26, position: 'FWD', secondaryPositions: ['MID'], shirt: 70, nat: 'Türkiye', ovr: 77, pot: 81 },
     ],
   },
   {
@@ -648,15 +686,15 @@ const RAW_CLUBS: RawClubSeed[] = [
       { name: 'Aleksey Batrakov', age: 21, position: 'MID', shirt: 18, nat: 'Rusya', ovr: 81, pot: 88 },
       { name: 'İlkay Gündoğan', age: 36, position: 'MID', shirt: 22, nat: 'Almanya', ovr: 81 },
       { name: 'Mario Lemina', age: 33, position: 'MID', shirt: 99, nat: 'Gabon', ovr: 79 },
-      { name: 'Yunus Akgün', age: 26, position: 'MID', shirt: 11, nat: 'Türkiye', ovr: 80, pot: 84 },
+      { name: 'Yunus Akgün', age: 26, position: 'MID', secondaryPositions: ['FWD'], shirt: 11, nat: 'Türkiye', ovr: 80, pot: 84 },
       { name: 'Eyüp Aydın', age: 22, position: 'MID', shirt: 8, nat: 'Türkiye', ovr: 73, pot: 81 },
       { name: 'Victor Osimhen', age: 28, position: 'FWD', shirt: 45, nat: 'Nijerya', ovr: 87, pot: 89 },
-      { name: 'Rafael Leão', age: 27, position: 'FWD', shirt: 10, nat: 'Portekiz', ovr: 86, pot: 89 },
-      { name: 'Leroy Sané', age: 30, position: 'FWD', shirt: 7, nat: 'Almanya', ovr: 84 },
-      { name: 'Barış Alper Yılmaz', age: 26, position: 'FWD', shirt: 53, nat: 'Türkiye', ovr: 82, pot: 85 },
+      { name: 'Rafael Leão', age: 27, position: 'FWD', secondaryPositions: ['MID'], shirt: 10, nat: 'Portekiz', ovr: 86, pot: 89 },
+      { name: 'Leroy Sané', age: 30, position: 'FWD', secondaryPositions: ['MID'], shirt: 7, nat: 'Almanya', ovr: 84 },
+      { name: 'Barış Alper Yılmaz', age: 26, position: 'FWD', secondaryPositions: ['MID'], shirt: 53, nat: 'Türkiye', ovr: 82, pot: 85 },
       { name: 'Mauro Icardi', age: 33, position: 'FWD', shirt: 9, nat: 'Arjantin', ovr: 82 },
       { name: 'Deniz Gül', age: 22, position: 'FWD', shirt: 14, nat: 'Türkiye', ovr: 76, pot: 84 },
-      { name: 'Roland Sallai', age: 29, position: 'FWD', shirt: 77, nat: 'Macaristan', ovr: 78 },
+      { name: 'Roland Sallai', age: 29, position: 'FWD', secondaryPositions: ['MID'], shirt: 77, nat: 'Macaristan', ovr: 78 },
     ],
   },
   {
@@ -830,8 +868,8 @@ const RAW_CLUBS: RawClubSeed[] = [
       { name: 'Umut Güneş', age: 26, position: 'MID', shirt: 18, nat: 'Türkiye', ovr: 73 },
       { name: 'Andreas Skov Olsen', age: 27, position: 'FWD', shirt: 11, nat: 'Danimarka', ovr: 80 },
       { name: 'Eldor Shomurodov', age: 31, position: 'FWD', shirt: 19, nat: 'Özbekistan', ovr: 78 },
-      { name: 'Yusuf Sarı', age: 28, position: 'FWD', shirt: 77, nat: 'Türkiye', ovr: 76 },
-      { name: 'Edin Višća', age: 36, position: 'FWD', shirt: 7, nat: 'Bosna-Hersek', ovr: 75 },
+      { name: 'Yusuf Sarı', age: 28, position: 'FWD', secondaryPositions: ['MID'], shirt: 77, nat: 'Türkiye', ovr: 76 },
+      { name: 'Edin Višća', age: 36, position: 'FWD', secondaryPositions: ['MID'], shirt: 7, nat: 'Bosna-Hersek', ovr: 75 },
       { name: 'Davie Selke', age: 31, position: 'FWD', shirt: 9, nat: 'Almanya', ovr: 76 },
       { name: 'Bertuğ Yıldırım', age: 24, position: 'FWD', shirt: 99, nat: 'Türkiye', ovr: 74, pot: 81 },
     ],
@@ -1067,11 +1105,11 @@ const FREE_AGENT_POOL: RawPlayerInput[] = [
   { name: 'Ahmetcan Kaplan', age: 23, position: 'DEF', shirt: 13, nat: 'Türkiye', ovr: 76, pot: 82, contract: 2 },
   { name: 'Mert Kömür', age: 21, position: 'MID', shirt: 36, nat: 'Türkiye', ovr: 73, pot: 82, contract: 2 },
   { name: 'Mbaye Diagne', age: 35, position: 'FWD', shirt: 91, nat: 'Senegal', ovr: 74, contract: 1 },
-  { name: 'Erce Kardeşler', age: 32, position: 'GK', shirt: 35, nat: 'Türkiye', ovr: 72, contract: 1 },
   { name: 'Mateusz Lis', age: 29, position: 'GK', shirt: 97, nat: 'Polonya', ovr: 76, contract: 2 },
-  { name: 'Luccas Claro', age: 35, position: 'DEF', shirt: 4, nat: 'Brezilya', ovr: 73, contract: 1 },
   { name: 'Mateusz Łęgowski', age: 23, position: 'MID', shirt: 8, nat: 'Polonya', ovr: 74, pot: 80, contract: 2 },
-  { name: 'Kerem Kalafat', age: 25, position: 'DEF', shirt: 22, nat: 'Türkiye', ovr: 70, contract: 1 },
+  { name: 'Emre Mor', age: 29, position: 'FWD', shirt: 99, nat: 'Türkiye', ovr: 73, contract: 1, secondaryPositions: ['MID'] },
+  { name: 'Taylan Antalyalı', age: 31, position: 'MID', shirt: 48, nat: 'Türkiye', ovr: 71, contract: 1 },
+  { name: 'Serdar Aziz', age: 35, position: 'DEF', shirt: 4, nat: 'Türkiye', ovr: 72, contract: 1 },
 ];
 
 export function buildInitialSuperLigData(): {
@@ -1081,11 +1119,13 @@ export function buildInitialSuperLigData(): {
   pSeq = 1;
   const clubs: Record<string, Club> = {};
   const players: Record<string, Player> = {};
+  const allSeeds: RawClubSeed[] = [...RAW_CLUBS, ...LOWER_LEAGUE_CLUB_SEEDS];
 
-  for (const seed of RAW_CLUBS) {
+  for (const seed of allSeeds) {
+    const seedLeagueId = seed.leagueId ?? 'tr-super-lig';
     const clubPlayers: Player[] = [];
     for (const rawP of seed.roster) {
-      const player = createPlayer(seed.id, rawP);
+      const player = createPlayer(seed.id, rawP, seedLeagueId);
       players[player.id] = player;
       clubPlayers.push(player);
     }
@@ -1104,7 +1144,7 @@ export function buildInitialSuperLigData(): {
 
     clubs[seed.id] = {
       id: seed.id,
-      leagueId: 'tr-super-lig',
+      leagueId: seedLeagueId,
       name: seed.name,
       shortName: seed.shortName,
       city: seed.city,
@@ -1131,13 +1171,15 @@ export function buildInitialSuperLigData(): {
   }
 
   for (const rawFree of FREE_AGENT_POOL) {
-    const p = createPlayer(null, rawFree);
+    const p = createPlayer(null, rawFree, 'tr-super-lig');
     p.isTransferListed = true;
     players[p.id] = p;
   }
 
   return { clubs, players };
 }
+
+export const buildInitialTurkishLeaguesData = buildInitialSuperLigData;
 
 export function getClubOverall(club: Club, players: Record<string, Player>): number {
   const xi = club.startingXIIds.map((id) => players[id]).filter(Boolean);

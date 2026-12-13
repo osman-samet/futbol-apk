@@ -1,4 +1,4 @@
-import { FORMATIONS } from '../data/formations';
+import { FORMATIONS, getEffectiveOverall } from '../data/formations';
 import {
   Club,
   Fixture,
@@ -16,20 +16,6 @@ export interface TeamStrengthBreakdown {
   defense: number;
   goalkeeping: number;
   overall: number;
-}
-
-function positionFitMultiplier(playerPos: Position, slotRole: Position): number {
-  if (playerPos === slotRole) return 1.0;
-  if (slotRole === 'GK' || playerPos === 'GK') return 0.55;
-  if (
-    (playerPos === 'DEF' && slotRole === 'MID') ||
-    (playerPos === 'MID' && slotRole === 'DEF') ||
-    (playerPos === 'MID' && slotRole === 'FWD') ||
-    (playerPos === 'FWD' && slotRole === 'MID')
-  ) {
-    return 0.88;
-  }
-  return 0.76;
 }
 
 export function calculateTeamStrength(
@@ -56,11 +42,11 @@ export function calculateTeamStrength(
     const p = pid ? players[pid] : undefined;
     if (!p || (sentOffIds && sentOffIds.has(p.id))) return;
 
-    const fit = positionFitMultiplier(p.position, slot.role);
+    const effectiveOvr = getEffectiveOverall(p, slot.role, slot.label);
     const cond = liveStamina ? (liveStamina[p.id] ?? p.condition) : p.condition;
     const condFactor = 0.72 + (cond / 100) * 0.28;
     const moraleFactor = 0.92 + (p.morale / 100) * 0.12;
-    const eff = p.overall * fit * condFactor * moraleFactor;
+    const eff = effectiveOvr * condFactor * moraleFactor;
 
     if (slot.role === 'GK') {
       gkSum += (p.attributes.goalkeeping * 0.65 + eff * 0.35);
@@ -120,6 +106,9 @@ export interface LiveMatchSession {
   yellowCards: Record<string, number>;
   redCards: Set<string>;
   injuredIds: Set<string>;
+  subbedOutIds: Set<string>;
+  pendingSubOutIds: Set<string>;
+  userWindowBaseline: { clubId: string; lineup: string[]; subsUsed: number } | null;
   playerGoals: Record<string, number>;
   playerAssists: Record<string, number>;
   playerRatings: Record<string, number>;
@@ -197,6 +186,9 @@ export function createLiveMatchSession(
     yellowCards: {},
     redCards: new Set<string>(),
     injuredIds: new Set<string>(),
+    subbedOutIds: new Set<string>(),
+    pendingSubOutIds: new Set<string>(),
+    userWindowBaseline: null,
     playerGoals: {},
     playerAssists: {},
     playerRatings,
@@ -248,10 +240,21 @@ export function performLiveSubstitution(
 
   const outIdx = lineup.indexOf(outPlayerId);
   const inIdx = bench.indexOf(inPlayerId);
-  if (outIdx === -1 || inIdx === -1 || session.redCards.has(outPlayerId)) return session;
+  if (
+    outIdx === -1 ||
+    inIdx === -1 ||
+    session.redCards.has(outPlayerId) ||
+    session.subbedOutIds.has(inPlayerId) ||
+    session.subbedOutIds.has(outPlayerId)
+  ) {
+    return session;
+  }
 
   lineup[outIdx] = inPlayerId;
-  bench.splice(inIdx, 1);
+  bench[inIdx] = outPlayerId;
+
+  const nextSubbedOut = new Set(session.subbedOutIds);
+  nextSubbedOut.add(outPlayerId);
 
   const outP = players[outPlayerId];
   const inP = players[inPlayerId];
@@ -274,11 +277,144 @@ export function performLiveSubstitution(
     awayBench: !isHome ? bench : session.awayBench,
     homeSubsUsed: isHome ? subsUsed + 1 : session.homeSubsUsed,
     awaySubsUsed: !isHome ? subsUsed + 1 : session.awaySubsUsed,
+    subbedOutIds: nextSubbedOut,
     playerRatings: {
       ...session.playerRatings,
       [inPlayerId]: session.playerRatings[inPlayerId] ?? 6.3,
     },
     events: [...session.events, ev],
+  };
+}
+
+export function previewLiveUserSwap(
+  session: LiveMatchSession,
+  clubId: string,
+  playerAId: string,
+  playerBId: string
+): LiveMatchSession {
+  if (session.isFinished) return session;
+  const isHome = clubId === session.homeClubId;
+  const lineup = isHome ? [...session.homeLineup] : [...session.awayLineup];
+  const bench = isHome ? [...session.homeBench] : [...session.awayBench];
+
+  const aInXI = lineup.indexOf(playerAId);
+  const bInXI = lineup.indexOf(playerBId);
+  const aInBench = bench.indexOf(playerAId);
+  const bInBench = bench.indexOf(playerBId);
+
+  if (
+    session.redCards.has(playerAId) ||
+    session.redCards.has(playerBId) ||
+    session.subbedOutIds.has(playerAId) ||
+    session.subbedOutIds.has(playerBId)
+  ) {
+    return session;
+  }
+
+  // Both on pitch: positional swap only
+  if (aInXI !== -1 && bInXI !== -1) {
+    [lineup[aInXI], lineup[bInXI]] = [lineup[bInXI], lineup[aInXI]];
+    return {
+      ...session,
+      homeLineup: isHome ? lineup : session.homeLineup,
+      awayLineup: !isHome ? lineup : session.awayLineup,
+    };
+  }
+
+  // One on pitch, one on bench
+  let outIdx = -1;
+  let inIdx = -1;
+  if (aInXI !== -1 && bInBench !== -1) {
+    outIdx = aInXI;
+    inIdx = bInBench;
+  } else if (bInXI !== -1 && aInBench !== -1) {
+    outIdx = bInXI;
+    inIdx = aInBench;
+  } else {
+    return session;
+  }
+
+  const baseline =
+    session.userWindowBaseline && session.userWindowBaseline.clubId === clubId
+      ? session.userWindowBaseline
+      : {
+          clubId,
+          lineup: isHome ? [...session.homeLineup] : [...session.awayLineup],
+          subsUsed: isHome ? session.homeSubsUsed : session.awaySubsUsed,
+        };
+
+  const tempId = lineup[outIdx];
+  lineup[outIdx] = bench[inIdx];
+  bench[inIdx] = tempId;
+
+  const pendingOut = baseline.lineup.filter((id) => !lineup.includes(id));
+  if (baseline.subsUsed + pendingOut.length > 5) {
+    return session;
+  }
+
+  return {
+    ...session,
+    homeLineup: isHome ? lineup : session.homeLineup,
+    awayLineup: !isHome ? lineup : session.awayLineup,
+    homeBench: isHome ? bench : session.homeBench,
+    awayBench: !isHome ? bench : session.awayBench,
+    homeSubsUsed: isHome ? baseline.subsUsed + pendingOut.length : session.homeSubsUsed,
+    awaySubsUsed: !isHome ? baseline.subsUsed + pendingOut.length : session.awaySubsUsed,
+    pendingSubOutIds: new Set(pendingOut),
+    userWindowBaseline: baseline,
+  };
+}
+
+export function commitLiveUserSubstitutions(
+  session: LiveMatchSession,
+  players: Record<string, Player>
+): LiveMatchSession {
+  const baseline = session.userWindowBaseline;
+  if (!baseline) return session;
+
+  const isHome = baseline.clubId === session.homeClubId;
+  const currentLineup = isHome ? session.homeLineup : session.awayLineup;
+  const newlyOut = baseline.lineup.filter((id) => !currentLineup.includes(id));
+  const newlyIn = currentLineup.filter((id) => !baseline.lineup.includes(id));
+
+  if (newlyOut.length === 0) {
+    return {
+      ...session,
+      pendingSubOutIds: new Set<string>(),
+      userWindowBaseline: null,
+    };
+  }
+
+  const nextSubbedOut = new Set(session.subbedOutIds);
+  const nextRatings = { ...session.playerRatings };
+  const newEvents: MatchEvent[] = [];
+
+  newlyOut.forEach((outId, i) => {
+    nextSubbedOut.add(outId);
+    const inId = newlyIn[i];
+    if (inId) {
+      nextRatings[inId] = nextRatings[inId] ?? 6.3;
+    }
+    const outP = players[outId];
+    const inP = inId ? players[inId] : undefined;
+    newEvents.push({
+      id: `ev_sub_${session.minute}_${outId}_${inId ?? i}`,
+      minute: Math.max(1, session.minute),
+      type: 'substitution',
+      clubId: baseline.clubId,
+      playerId: outId,
+      subInPlayerId: inId,
+      text: `Oyuncu değişikliği (${isHome ? 'Ev Sahibi' : 'Deplasman'}): ${outP?.name ?? 'Oyuncu'} çıktı, ${inP?.name ?? 'Oyuncu'} oyuna girdi.`,
+    });
+  });
+
+  return {
+    ...session,
+    subbedOutIds: nextSubbedOut,
+    pendingSubOutIds: new Set<string>(),
+    userWindowBaseline: null,
+    playerRatings: nextRatings,
+    events: [...session.events, ...newEvents],
   };
 }
 
@@ -313,7 +449,7 @@ function maybeAISubstitution(
   const candidate =
     bench
       .map((id) => players[id])
-      .filter((p) => p && p.position !== 'GK')
+      .filter((p) => p && p.position !== 'GK' && !session.subbedOutIds.has(p.id))
       .sort((a, b) => {
         const aMatch = a.position === outPlayer?.position ? 8 : 0;
         const bMatch = b.position === outPlayer?.position ? 8 : 0;
@@ -325,18 +461,21 @@ function maybeAISubstitution(
 }
 
 export function stepMatchMinute(
-  prev: LiveMatchSession,
+  rawPrev: LiveMatchSession,
   homeClub: Club,
   awayClub: Club,
   players: Record<string, Player>,
   userClubId?: string
 ): LiveMatchSession {
-  if (prev.isFinished) return prev;
+  if (rawPrev.isFinished) return rawPrev;
+  const prev = rawPrev.userWindowBaseline ? commitLiveUserSubstitutions(rawPrev, players) : rawPrev;
 
   let session: LiveMatchSession = {
     ...prev,
     redCards: new Set(prev.redCards),
     injuredIds: new Set(prev.injuredIds),
+    subbedOutIds: new Set(prev.subbedOutIds),
+    pendingSubOutIds: new Set(prev.pendingSubOutIds),
     stamina: { ...prev.stamina },
     yellowCards: { ...prev.yellowCards },
     playerGoals: { ...prev.playerGoals },

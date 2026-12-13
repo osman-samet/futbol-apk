@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { GripVertical, ArrowLeftRight } from 'lucide-react';
-import { FORMATIONS } from '../data/formations';
+import { GripVertical, ArrowLeftRight, Lock } from 'lucide-react';
+import { FORMATIONS, getEffectiveOverall, getPositionFitPenalty } from '../data/formations';
 import { FormationName, Player } from '../types/game';
 import { formatPositionTr, positionTextColor } from '../utils/format';
 
@@ -13,6 +13,7 @@ interface DragDropLineupBoardProps {
   liveStamina?: Record<string, number>;
   redCards?: Set<string>;
   yellowCards?: Record<string, number>;
+  lockedBenchIds?: Set<string>;
   highlightPlayerId?: string | null;
   subsRemaining?: number;
   isLiveMatch?: boolean;
@@ -29,6 +30,7 @@ export const DragDropLineupBoard: React.FC<DragDropLineupBoardProps> = ({
   liveStamina,
   redCards,
   yellowCards,
+  lockedBenchIds,
   highlightPlayerId,
   subsRemaining,
   isLiveMatch = false,
@@ -47,6 +49,7 @@ export const DragDropLineupBoard: React.FC<DragDropLineupBoardProps> = ({
     if (!p) return true;
     if (p.injuryWeeks > 0 || p.suspendedMatches > 0) return true;
     if (redCards?.has(pid)) return true;
+    if (lockedBenchIds?.has(pid)) return true;
     return false;
   };
 
@@ -62,6 +65,7 @@ export const DragDropLineupBoard: React.FC<DragDropLineupBoardProps> = ({
 
   const handleDragOver = (e: React.DragEvent, targetPid: string) => {
     e.preventDefault();
+    if (isBlocked(targetPid)) return;
     if (draggedId && draggedId !== targetPid) {
       setDropTargetId(targetPid);
     }
@@ -95,17 +99,41 @@ export const DragDropLineupBoard: React.FC<DragDropLineupBoardProps> = ({
   const benchList = benchIds.map((id) => players[id]).filter(Boolean);
   const reserveList = reserveIds.map((id) => players[id]).filter(Boolean);
 
+  let totalEffOvr = 0;
+  let validSlotCount = 0;
+  let outOfPosCount = 0;
+  slots.forEach((slot, idx) => {
+    const pid = startingXIIds[idx];
+    const p = pid ? players[pid] : undefined;
+    if (!p) return;
+    const pen = getPositionFitPenalty(p, slot.role, slot.label);
+    if (pen > 0) outOfPosCount++;
+    totalEffOvr += getEffectiveOverall(p, slot.role, slot.label);
+    validSlotCount++;
+  });
+  const avgEffOvr = validSlotCount > 0 ? Math.round(totalEffOvr / validSlotCount) : 0;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* Left: İlk 11 Interactive Pitch */}
       <div className="lg:col-span-7 space-y-2.5">
-        <div className="flex items-center justify-between text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-emerald-400">
             İlk 11 Sahası ({formation}) — Sürükle ve Bırak ile Değiştir
           </span>
-          {isLiveMatch && typeof subsRemaining === 'number' && (
-            <span className="font-mono-num text-slate-300">Kalan Hak: {subsRemaining}/5</span>
-          )}
+          <div className="flex items-center gap-3">
+            <span className="font-mono-num text-slate-300">
+              İlk 11 Ort. OVL: <strong className="text-white">{avgEffOvr}</strong>
+            </span>
+            {outOfPosCount > 0 && (
+              <span className="font-mono-num text-amber-400 font-semibold">
+                {outOfPosCount} Mevki Dışı (-OVL)
+              </span>
+            )}
+            {isLiveMatch && typeof subsRemaining === 'number' && (
+              <span className="font-mono-num text-slate-300">Kalan Hak: {subsRemaining}/5</span>
+            )}
+          </div>
         </div>
 
         <div className="relative w-full aspect-[4/5] sm:aspect-[10/11] max-h-[560px] rounded-2xl overflow-hidden border border-emerald-500/35 bg-gradient-to-b from-[#103d27] via-[#0c301f] to-[#0a291a] shadow-2xl select-none">
@@ -135,7 +163,10 @@ export const DragDropLineupBoard: React.FC<DragDropLineupBoardProps> = ({
             const sentOff = redCards?.has(pid);
             const hasYellow = (yellowCards?.[pid] ?? 0) > 0;
             const cond = Math.round(liveStamina ? (liveStamina[pid] ?? p.condition) : p.condition);
-            const mismatch = p.position !== slot.role;
+            const penalty = getPositionFitPenalty(p, slot.role, slot.label);
+            const effOvr = getEffectiveOverall(p, slot.role, slot.label);
+            const mismatch = penalty > 0;
+            const heavyMismatch = penalty >= 14;
 
             return (
               <div
@@ -157,13 +188,31 @@ export const DragDropLineupBoard: React.FC<DragDropLineupBoardProps> = ({
                       ? 'bg-emerald-500 border-white scale-115 text-white ring-4 ring-emerald-400/40'
                       : isSel
                       ? 'bg-emerald-600 border-white scale-110 text-white'
+                      : heavyMismatch
+                      ? 'bg-[#0F172A] border-rose-500 text-white hover:scale-105'
                       : mismatch
                       ? 'bg-[#0F172A] border-amber-400 text-white hover:scale-105'
                       : 'bg-[#0F172A] border-emerald-400 text-white hover:scale-105'
                   }`}
                 >
-                  <span className="font-mono-num text-xs font-bold leading-none">{p.overall}</span>
+                  <span
+                    className={`font-mono-num text-xs font-bold leading-none ${
+                      heavyMismatch ? 'text-rose-300' : mismatch ? 'text-amber-300' : 'text-white'
+                    }`}
+                  >
+                    {effOvr}
+                  </span>
                   <span className="text-[9px] text-slate-300 mt-0.5">{slot.label}</span>
+                  {mismatch && !sentOff && (
+                    <span
+                      title={`Asıl mevki: ${formatPositionTr(p.position)} (Normal OVL: ${p.overall}, Mevki dışı: -${penalty})`}
+                      className={`absolute -top-1.5 -left-2 px-1 py-0.5 rounded font-mono-num text-[9px] font-bold leading-none border border-black ${
+                        heavyMismatch ? 'bg-rose-600 text-white' : 'bg-amber-400 text-black'
+                      }`}
+                    >
+                      -{penalty}
+                    </span>
+                  )}
                   {hasYellow && !sentOff && (
                     <span className="absolute -top-1 -right-1 w-2.5 h-3.5 rounded-[2px] bg-amber-400 border border-black" />
                   )}
@@ -185,13 +234,24 @@ export const DragDropLineupBoard: React.FC<DragDropLineupBoardProps> = ({
                   >
                     {p.name.split(' ').slice(-1)[0]}
                   </button>
-                  <span
-                    className={`font-mono-num text-[9px] px-1 rounded bg-[#080d1a]/80 ${
-                      cond >= 75 ? 'text-emerald-400' : cond >= 55 ? 'text-amber-400' : 'text-rose-400'
-                    }`}
-                  >
-                    %{cond}
-                  </span>
+                  <div className="flex items-center gap-1">
+                    <span
+                      className={`font-mono-num text-[9px] px-1 rounded bg-[#080d1a]/80 ${
+                        cond >= 75 ? 'text-emerald-400' : cond >= 55 ? 'text-amber-400' : 'text-rose-400'
+                      }`}
+                    >
+                      %{cond}
+                    </span>
+                    {mismatch && (
+                      <span
+                        className={`text-[8px] px-1 rounded bg-[#080d1a]/90 font-semibold ${
+                          heavyMismatch ? 'text-rose-400' : 'text-amber-400'
+                        }`}
+                      >
+                        {formatPositionTr(p.position)}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -223,35 +283,53 @@ export const DragDropLineupBoard: React.FC<DragDropLineupBoardProps> = ({
           </div>
           <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
             {benchList.map((p) => {
+              const isLocked = Boolean(lockedBenchIds?.has(p.id));
+              const blocked = isBlocked(p.id);
               const isSel = activeSelection === p.id;
-              const isDrop = dropTargetId === p.id;
+              const isDrop = dropTargetId === p.id && !blocked;
               return (
                 <div
                   key={p.id}
-                  draggable
+                  draggable={!blocked}
                   onDragStart={(e) => handleDragStart(e, p.id)}
                   onDragOver={(e) => handleDragOver(e, p.id)}
                   onDragLeave={() => setDropTargetId(null)}
                   onDrop={(e) => handleDrop(e, p.id)}
-                  onClick={() => handleTap(p.id)}
-                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs cursor-grab active:cursor-grabbing transition-colors ${
-                    isDrop
-                      ? 'bg-emerald-500/25 border-emerald-400 text-white'
+                  onClick={() => !blocked && handleTap(p.id)}
+                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition-colors ${
+                    isLocked || blocked
+                      ? 'bg-[#162033]/50 border-rose-500/25 text-slate-400 opacity-60 cursor-not-allowed'
+                      : isDrop
+                      ? 'bg-emerald-500/25 border-emerald-400 text-white cursor-grab'
                       : isSel
-                      ? 'bg-emerald-600/25 border-emerald-500 text-white'
-                      : 'bg-[#162033] border-white/5 hover:border-white/20 text-slate-200'
+                      ? 'bg-emerald-600/25 border-emerald-500 text-white cursor-pointer'
+                      : 'bg-[#162033] border-white/5 hover:border-white/20 text-slate-200 cursor-grab active:cursor-grabbing'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <GripVertical className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    {isLocked ? (
+                      <Lock className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    ) : (
+                      <GripVertical className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    )}
                     <span className={`font-bold w-7 shrink-0 ${positionTextColor(p.position)}`}>
                       {formatPositionTr(p.position)}
                     </span>
-                    <span className="font-medium text-white truncate">{p.name}</span>
+                    <span className={`font-medium truncate ${isLocked ? 'text-slate-400 line-through' : 'text-white'}`}>
+                      {p.name}
+                    </span>
                   </div>
                   <div className="flex items-center gap-2.5 shrink-0 font-mono-num">
-                    <span className="text-[11px] text-slate-400">%{Math.round(p.condition)}</span>
-                    <span className="font-bold text-emerald-400">{p.overall}</span>
+                    {isLocked ? (
+                      <span className="text-[10px] font-sans font-semibold text-rose-400">
+                        Oyundan Çıktı · Kilitli
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">%{Math.round(p.condition)}</span>
+                    )}
+                    <span className={`font-bold ${isLocked ? 'text-slate-400' : 'text-emerald-400'}`}>
+                      {p.overall}
+                    </span>
                   </div>
                 </div>
               );

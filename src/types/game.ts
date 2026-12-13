@@ -13,6 +13,7 @@ export type ScreenId =
   | 'club-select'
   | 'squad'
   | 'tactics'
+  | 'training'
   | 'fixtures'
   | 'standings'
   | 'match-center'
@@ -20,6 +21,26 @@ export type ScreenId =
   | 'finances'
   | 'news'
   | 'stats';
+
+export type TrainingFocus =
+  | 'balanced'
+  | 'pace'
+  | 'shooting'
+  | 'passing'
+  | 'dribbling'
+  | 'defending'
+  | 'physical'
+  | 'goalkeeping';
+
+export type TeamTrainingFocus =
+  | 'balanced'
+  | 'attack'
+  | 'midfield'
+  | 'defense'
+  | 'fitness'
+  | 'goalkeeping';
+
+export type TrainingIntensity = 'light' | 'normal' | 'intense';
 
 export interface PlayerAttributes {
   pace: number;       // Hız
@@ -37,6 +58,7 @@ export interface Player {
   name: string;
   age: number;
   position: Position;
+  secondaryPositions?: Position[];
   shirtNumber: number;
   nationality: string;
   clubId: string | null; // null = free agent
@@ -65,6 +87,9 @@ export interface Player {
   isVerifiedReal: boolean;
   isAcademyProspect?: boolean;
   dataSourceNote?: string;
+  trainingFocus?: TrainingFocus;
+  trainingXp?: number;
+  seasonTrainingGains?: number;
 }
 
 export interface Tactics {
@@ -227,7 +252,7 @@ export interface SeasonHistoryEntry {
   topScorerName: string;
   topScorerGoals: number;
   prizeMoney: number;
-  outcome: 'Şampiyon' | 'Avrupa Kupası' | 'Hedef Tamamlandı' | 'Orta Sıra' | 'Küme Düştü' | 'Görevden Alındı';
+  outcome: 'Şampiyon' | 'Üst Lige Yükseldi' | 'Avrupa Kupası' | 'Hedef Tamamlandı' | 'Orta Sıra' | 'Küme Düştü' | 'Görevden Alındı';
 }
 
 export interface LeagueConfig {
@@ -259,9 +284,17 @@ export interface ManagerJobOffer {
 
 export interface TrophyRecord {
   seasonLabel: string;
-  competition: 'Süper Lig' | 'Türkiye Kupası' | 'TFF Süper Kupa';
+  competition:
+    | 'Süper Lig'
+    | 'TFF 1. Lig'
+    | 'TFF 2. Lig Beyaz Grup'
+    | 'TFF 2. Lig Kırmızı Grup'
+    | 'TFF 2. Lig'
+    | 'Türkiye Kupası'
+    | 'TFF Süper Kupa';
   clubId: string;
   clubName: string;
+  wonByUser?: boolean;
 }
 
 export interface CareerState {
@@ -283,6 +316,10 @@ export interface CareerState {
   trophies?: TrophyRecord[];
   incomingOffers?: IncomingTransferOffer[];
   managerJobOffers?: ManagerJobOffer[];
+  teamTrainingFocus?: TeamTrainingFocus;
+  trainingIntensity?: TrainingIntensity;
+  lastTrainingWeek?: number;
+  lastTrainingReport?: string[];
   isSacked: boolean;
   lastSavedAt: string;
   dataSourceUpdatedAt?: string;

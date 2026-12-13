@@ -1,10 +1,26 @@
-import React from 'react';
-import { Play, Users, Shield, ArrowRightLeft, Newspaper, Wallet, Award, RefreshCw, Briefcase, Trophy } from 'lucide-react';
-import { CareerState, LeagueStandingRow, ScreenId } from '../types/game';
+import React, { useMemo, useState } from 'react';
+import {
+  Play,
+  Users,
+  Shield,
+  ArrowRightLeft,
+  Newspaper,
+  Wallet,
+  Award,
+  Briefcase,
+  Trophy,
+  Dumbbell,
+  Target,
+  Sparkles,
+  ChevronRight,
+} from 'lucide-react';
+import { CareerState, LeagueStandingRow, Player, ScreenId } from '../types/game';
 import { ClubCrest } from '../components/ClubCrest';
-import { formatMoney } from '../utils/format';
+import { formatMoney, formatPositionTr, getLeagueName, getLeagueShortName } from '../utils/format';
 import { calculateTeamStrength } from '../engine/matchEngine';
 import { getDueCupMatchForUser } from '../engine/seasonEngine';
+
+type HomeLeaderTab = 'goals' | 'assists' | 'cleanSheets';
 
 interface HomeScreenProps {
   state: CareerState;
@@ -13,8 +29,7 @@ interface HomeScreenProps {
   onOpenIncomingOffers: () => void;
   onStartNextSeason: () => void;
   onAcceptManagerOffer: (offerId: string) => void;
-  onSyncOpenData: () => void;
-  syncStatus: string | null;
+  onSelectPlayer: (player: Player) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -24,9 +39,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenIncomingOffers,
   onStartNextSeason,
   onAcceptManagerOffer,
-  onSyncOpenData,
-  syncStatus,
+  onSelectPlayer,
 }) => {
+  const [leaderTab, setLeaderTab] = useState<HomeLeaderTab>('goals');
   const club = state.clubs[state.userClubId];
   const myRank = standings.findIndex((r) => r.clubId === club.id) + 1;
   const myStanding = standings[myRank - 1];
@@ -54,6 +69,48 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     (o) => state.players[o.playerId]?.clubId === club.id && state.clubs[o.buyingClubId]
   );
   const managerJobOffers = (state.managerJobOffers ?? []).filter((o) => state.clubs[o.clubId]);
+  const allTrophies = state.trophies ?? [];
+  const clubTrophies = allTrophies.filter((t) => t.clubId === club.id);
+  const careerTrophies = allTrophies.filter(
+    (t) => t.wonByUser || (t.wonByUser === undefined && t.clubId === club.id)
+  );
+  const trainedThisWeek = state.lastTrainingWeek === state.currentWeek;
+
+  const leaguePlayers = useMemo(() => {
+    return Object.values(state.players).filter((p) => {
+      if (!p.clubId) return false;
+      return state.clubs[p.clubId]?.leagueId === state.leagueId;
+    });
+  }, [state.players, state.clubs, state.leagueId]);
+
+  const topScorers = useMemo(() => {
+    return [...leaguePlayers]
+      .sort((a, b) => b.goals - a.goals || b.assists - a.assists || b.overall - a.overall)
+      .slice(0, 10);
+  }, [leaguePlayers]);
+
+  const topAssisters = useMemo(() => {
+    return [...leaguePlayers]
+      .sort((a, b) => b.assists - a.assists || b.goals - a.goals || b.overall - a.overall)
+      .slice(0, 10);
+  }, [leaguePlayers]);
+
+  const topCleanSheetKeepers = useMemo(() => {
+    return leaguePlayers
+      .filter((p) => p.position === 'GK')
+      .sort(
+        (a, b) =>
+          b.cleanSheets - a.cleanSheets || b.appearances - a.appearances || b.overall - a.overall
+      )
+      .slice(0, 10);
+  }, [leaguePlayers]);
+
+  const activeLeaders =
+    leaderTab === 'goals'
+      ? topScorers
+      : leaderTab === 'assists'
+      ? topAssisters
+      : topCleanSheetKeepers;
 
   return (
     <div className="space-y-6">
@@ -116,7 +173,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <ClubCrest club={club} size={64} />
             <div className="min-w-0">
               <div className="text-xs text-emerald-400 font-medium">
-                {state.seasonLabel} Türkiye Süper Lig · {isSeasonComplete ? 'Sezon Tamamlandı' : `${state.currentWeek}. Hafta`}
+                {state.seasonLabel} {getLeagueName(state.leagueId)} · {isSeasonComplete ? 'Sezon Tamamlandı' : `${state.currentWeek}. Hafta`}
               </div>
               <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white tracking-tight truncate">
                 {club.name}
@@ -127,6 +184,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <span>{club.stadium}</span>
                 <span aria-hidden="true">·</span>
                 <span>Hedef: {club.seasonObjective}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-amber-300 font-semibold">
+                  Kariyer: {careerTrophies.length} Kupa · Takım: {clubTrophies.length} Kupa
+                </span>
               </div>
             </div>
           </div>
@@ -159,13 +220,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 }`}
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>{isCupNext ? 'Kupa Maçına Çık' : 'Maç Merkezine Git'}</span>
+                <span>{isCupNext ? nextFixture.cupRoundLabel || 'Kupa Maçına Çık' : 'Maç Merkezine Git'}</span>
               </button>
             </div>
           ) : (
             <div className="flex flex-col sm:flex-row items-center gap-4 bg-[#0F172A]/90 border border-emerald-500/30 rounded-xl p-4 shrink-0">
               <div>
-                <div className="text-xs text-emerald-400 font-semibold">34. Hafta Tamamlandı</div>
+                <div className="text-xs text-emerald-400 font-semibold">{state.totalWeeks}. Hafta Tamamlandı</div>
                 <div className="text-sm font-bold text-white">
                   Ligi {myRank}. sırada ({myStanding?.points ?? 0} P) bitirdiniz
                 </div>
@@ -193,7 +254,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   Diğer Takımlardan Teknik Direktörlük Teklifleri
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Sezon başarınıza göre diğer Süper Lig kulüpleri yeni sezonda takımın başına geçmenizi istiyor.
+                  Sezon başarınıza göre Türkiye liglerinden kulüpler yeni sezonda takımın başına geçmenizi istiyor.
                 </p>
               </div>
             </div>
@@ -248,8 +309,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       {/* 4 Key KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl bg-[#0F172A] border border-white/10">
-          <div className="text-xs text-slate-400">Lig Sıralaması</div>
+        <button
+          type="button"
+          onClick={() => onNavigate('standings')}
+          className="p-4 rounded-xl bg-[#0F172A] border border-white/10 hover:border-emerald-500/45 text-left transition-colors cursor-pointer group"
+        >
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Lig Sıralaması</span>
+            <span className="inline-flex items-center gap-0.5 text-[11px] text-emerald-400 opacity-85 group-hover:opacity-100">
+              Puan Durumu
+              <ChevronRight className="w-3 h-3" />
+            </span>
+          </div>
           <div className="flex items-baseline justify-between mt-1">
             <span className="font-mono-num text-2xl font-bold text-white">{myRank}.</span>
             <span className="font-mono-num text-xs text-emerald-400">{myStanding?.points ?? 0} Puan</span>
@@ -275,7 +346,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <span className="text-[11px] text-slate-500">Henüz maç yok</span>
             )}
           </div>
-        </div>
+        </button>
 
         <div className="p-4 rounded-xl bg-[#0F172A] border border-white/10">
           <div className="text-xs text-slate-400">Takım Gücü (İlk 11)</div>
@@ -324,7 +395,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Quick Modules + Latest News */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <button
               onClick={() => onNavigate('squad')}
               className="p-4 rounded-xl bg-[#0F172A] border border-white/10 hover:border-emerald-500/40 text-left transition-colors cursor-pointer"
@@ -339,7 +410,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <Shield className="w-5 h-5 text-sky-400 mb-2" />
               <div className="text-sm font-semibold text-white">Taktikler</div>
-              <div className="text-xs text-slate-400">{club.tactics.formation} dizilişi</div>
+              <div className="text-xs text-slate-400">{club.tactics.formation}</div>
+            </button>
+            <button
+              onClick={() => onNavigate('training')}
+              className="p-4 rounded-xl bg-[#0F172A] border border-white/10 hover:border-emerald-500/40 text-left transition-colors cursor-pointer"
+            >
+              <Dumbbell className="w-5 h-5 text-emerald-300 mb-2" />
+              <div className="text-sm font-semibold text-white">Antrenman</div>
+              <div className="text-xs text-slate-400">
+                {trainedThisWeek ? 'Bu hafta tamam' : 'Hazır'}
+              </div>
             </button>
             <button
               onClick={() =>
@@ -352,7 +433,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <div className="text-xs text-slate-400">
                 {activeIncomingOffers.length > 0 ? (
                   <span className="text-amber-300 font-medium">
-                    {activeIncomingOffers.length} gelen teklif
+                    {activeIncomingOffers.length} teklif
                   </span>
                 ) : (
                   'Pazar açık'
@@ -361,11 +442,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </button>
             <button
               onClick={() => onNavigate('finances')}
-              className="p-4 rounded-xl bg-[#0F172A] border border-white/10 hover:border-emerald-500/40 text-left transition-colors cursor-pointer"
+              className="p-4 rounded-xl bg-[#0F172A] border border-white/10 hover:border-emerald-500/40 text-left transition-colors cursor-pointer col-span-2 sm:col-span-1"
             >
               <Wallet className="w-5 h-5 text-purple-400 mb-2" />
               <div className="text-sm font-semibold text-white">Finans</div>
-              <div className="text-xs text-slate-400">Bütçe & yönetim</div>
+              <div className="text-xs text-slate-400">Bütçe & kayıt</div>
             </button>
           </div>
 
@@ -400,7 +481,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="lg:col-span-5 space-y-6">
           <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-xl font-bold text-white">Süper Lig Zirve</h2>
+              <h2 className="font-display text-xl font-bold text-white">
+                {getLeagueShortName(state.leagueId)} Zirve
+              </h2>
               <button
                 onClick={() => onNavigate('standings')}
                 className="text-xs text-emerald-400 hover:underline cursor-pointer"
@@ -448,29 +531,201 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
           </div>
 
-          {/* Open Data Source Sync Card */}
-          <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-5 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold text-white">Açık Futbol Veri Doğrulaması</h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Anahtarsız TheSportsDB kaynağı ile çevrimiçi stadyum/kulüp verilerini kontrol et.
-                </p>
+          {/* Trophy Cabinet Card (Career & Club) */}
+          <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-amber-400" />
+                <h3 className="font-display text-xl font-bold text-white">Kupa Müzesi</h3>
               </div>
               <button
-                onClick={onSyncOpenData}
-                className="px-3.5 py-2 rounded-lg bg-[#162033] hover:bg-slate-800 border border-white/10 text-xs font-medium text-white flex items-center gap-1.5 shrink-0 cursor-pointer"
+                onClick={() => onNavigate('fixtures')}
+                className="text-xs text-emerald-400 hover:underline cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Veriyi Doğrula</span>
+                Kupalara Bak
               </button>
             </div>
-            {syncStatus && (
-              <div className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-2.5">
-                {syncStatus}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3.5 rounded-xl bg-[#162033] border border-amber-500/25">
+                <div className="text-[11px] text-slate-400">Kendi Kariyerim</div>
+                <div className="font-mono-num text-2xl font-bold text-amber-400 mt-0.5">
+                  {careerTrophies.length} Kupa
+                </div>
               </div>
+              <div className="p-3.5 rounded-xl bg-[#162033] border border-emerald-500/25">
+                <div className="text-[11px] text-slate-400">{club.shortName} Müzesi</div>
+                <div className="font-mono-num text-2xl font-bold text-emerald-400 mt-0.5">
+                  {clubTrophies.length} Kupa
+                </div>
+              </div>
+            </div>
+
+            {careerTrophies.length > 0 || clubTrophies.length > 0 ? (
+              <div className="divide-y divide-white/5 text-xs max-h-40 overflow-y-auto">
+                {(careerTrophies.length >= clubTrophies.length ? careerTrophies : clubTrophies).map((t, i) => (
+                  <div key={`${t.seasonLabel}_${t.competition}_${i}`} className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-white font-medium truncate">
+                      {t.competition} ({t.clubName})
+                    </span>
+                    <span className="font-mono-num text-amber-300 shrink-0">{t.seasonLabel}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">
+                Henüz kupa kazanılmadı. {getLeagueShortName(state.leagueId)}, Türkiye Kupası ve Süper Kupa şampiyonlukları burada sergilenir.
+              </p>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Bottom League Statistical Leaders: Clickable Goal / Assist / Clean Sheet Tabs */}
+      <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-xl font-bold text-white">
+              {getLeagueShortName(state.leagueId)} İstatistik Liderleri
+            </h2>
+            <p className="text-xs text-slate-400">
+              Detaylı sıralamayı görmek için aşağıdaki liderlik kartlarından birine tıklayın.
+            </p>
+          </div>
+          <button
+            onClick={() => onNavigate('stats')}
+            className="text-xs text-emerald-400 hover:underline self-start sm:self-auto cursor-pointer"
+          >
+            Tüm Lig İstatistikleri →
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {[
+            {
+              key: 'goals' as HomeLeaderTab,
+              title: 'Gol Kralı',
+              leader: topScorers[0],
+              value: topScorers[0]?.goals ?? 0,
+              unit: 'Gol',
+              icon: Target,
+              activeCls: 'border-emerald-500/60 bg-emerald-500/10',
+              iconCls: 'text-emerald-400',
+              valueCls: 'text-emerald-400',
+            },
+            {
+              key: 'assists' as HomeLeaderTab,
+              title: 'Asist Kralı',
+              leader: topAssisters[0],
+              value: topAssisters[0]?.assists ?? 0,
+              unit: 'Asist',
+              icon: Sparkles,
+              activeCls: 'border-sky-500/60 bg-sky-500/10',
+              iconCls: 'text-sky-400',
+              valueCls: 'text-sky-400',
+            },
+            {
+              key: 'cleanSheets' as HomeLeaderTab,
+              title: 'Gol Yemeden Bitirilen Maçlar',
+              leader: topCleanSheetKeepers[0],
+              value: topCleanSheetKeepers[0]?.cleanSheets ?? 0,
+              unit: 'Maç',
+              icon: Shield,
+              activeCls: 'border-amber-500/60 bg-amber-500/10',
+              iconCls: 'text-amber-400',
+              valueCls: 'text-amber-400',
+            },
+          ].map((card) => {
+            const Icon = card.icon;
+            const isSelected = leaderTab === card.key;
+            const leaderClub = card.leader?.clubId ? state.clubs[card.leader.clubId] : undefined;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => setLeaderTab(card.key)}
+                className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
+                  isSelected
+                    ? card.activeCls
+                    : 'bg-[#080d1a]/70 border-white/10 hover:border-white/25'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Icon className={`w-4 h-4 shrink-0 ${card.iconCls}`} />
+                    <span className="truncate">{card.title}</span>
+                  </span>
+                  <span className={`font-mono-num text-sm font-bold shrink-0 ${card.valueCls}`}>
+                    {card.value} {card.unit}
+                  </span>
+                </div>
+                {card.leader && leaderClub ? (
+                  <div className="flex items-center gap-2 mt-2.5 min-w-0">
+                    <ClubCrest club={leaderClub} size={20} />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-100 truncate">
+                        {card.leader.name}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {leaderClub.shortName} · {formatPositionTr(card.leader.position)}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-500 mt-2.5">Henüz veri yok</div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Ranked Sequence for Selected Leaderboard */}
+        <div className="rounded-xl bg-[#080d1a]/60 border border-white/10 divide-y divide-white/5">
+          {activeLeaders.map((p, idx) => {
+            const pClub = p.clubId ? state.clubs[p.clubId] : undefined;
+            const isUserClub = p.clubId === club.id;
+            const statValue =
+              leaderTab === 'goals'
+                ? p.goals
+                : leaderTab === 'assists'
+                ? p.assists
+                : p.cleanSheets;
+            const statLabel =
+              leaderTab === 'goals'
+                ? 'Gol'
+                : leaderTab === 'assists'
+                ? 'Asist'
+                : 'Gol Yemeden';
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onSelectPlayer(p)}
+                className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                  isUserClub ? 'bg-emerald-500/10 hover:bg-emerald-500/15' : 'hover:bg-white/5'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="font-mono-num text-xs font-bold text-slate-400 w-6 shrink-0">
+                    {idx + 1}.
+                  </span>
+                  {pClub && <ClubCrest club={pClub} size={22} />}
+                  <div className="min-w-0">
+                    <div className={`text-xs font-semibold truncate ${isUserClub ? 'text-emerald-300' : 'text-white'}`}>
+                      {p.name}
+                    </div>
+                    <div className="text-[11px] text-slate-400 truncate">
+                      {pClub?.name ?? 'Serbest'} · {formatPositionTr(p.position)} · {p.appearances} Maç
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono-num text-sm font-bold text-white">{statValue}</span>
+                  <span className="text-[11px] text-slate-400">{statLabel}</span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

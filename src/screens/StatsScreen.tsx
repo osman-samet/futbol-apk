@@ -1,9 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Trophy, Globe2 } from 'lucide-react';
 import { LEAGUE_CATALOG } from '../data/superLig2025_26';
 import { CareerState, Player } from '../types/game';
 import { ClubCrest } from '../components/ClubCrest';
-import { formatMoney, getPlayerAvgRating } from '../utils/format';
+import { formatMoney, getLeagueName, getPlayerAvgRating } from '../utils/format';
 
 interface StatsScreenProps {
   state: CareerState;
@@ -11,9 +11,16 @@ interface StatsScreenProps {
 }
 
 export const StatsScreen: React.FC<StatsScreenProps> = ({ state, onSelectPlayer }) => {
+  const [scopeLeague, setScopeLeague] = useState<string>(state.leagueId);
+
   const allPlayers = useMemo(
-    () => Object.values(state.players).filter((p) => p.clubId !== null),
-    [state.players]
+    () =>
+      Object.values(state.players).filter((p) => {
+        if (p.clubId === null) return false;
+        if (scopeLeague === 'ALL') return true;
+        return state.clubs[p.clubId]?.leagueId === scopeLeague;
+      }),
+    [state.players, state.clubs, scopeLeague]
   );
 
   const topScorers = useMemo(
@@ -49,11 +56,34 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ state, onSelectPlayer 
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-bold text-white">Sezon İstatistikleri ve Kariyer</h1>
-        <p className="text-xs text-slate-400 mt-1">
-          {state.seasonLabel} Türkiye Süper Lig oyuncu liderlikleri ve çok sezonlu kariyer arşivi
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl font-bold text-white">Sezon İstatistikleri ve Kariyer</h1>
+          <p className="text-xs text-slate-400 mt-1">
+            {state.seasonLabel}{' '}
+            {scopeLeague === 'ALL' ? 'Tüm Türkiye Ligleri' : getLeagueName(scopeLeague)} oyuncu liderlikleri ve kariyer arşivi
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F172A] border border-white/10 rounded-xl self-start">
+          {[
+            { id: 'tr-super-lig', label: 'Süper Lig' },
+            { id: 'tr-1-lig', label: '1. Lig' },
+            { id: 'tr-2-lig-beyaz', label: '2. Lig Beyaz' },
+            { id: 'tr-2-lig-kirmizi', label: '2. Lig Kırmızı' },
+            { id: 'ALL', label: 'Tümü' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setScopeLeague(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                scopeLeague === tab.id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* 3 Main Leaderboards */}

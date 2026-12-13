@@ -2,8 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { Trophy, Users, MapPin, Wallet, ArrowRight, FolderOpen, Trash2 } from 'lucide-react';
 import { buildInitialSuperLigData, getClubOverall } from '../data/superLig2025_26';
 import { ClubCrest } from '../components/ClubCrest';
+import { FootballLogo } from '../components/FootballLogo';
 import { SaveSlotSummary } from '../services/storage';
-import { formatMoney } from '../utils/format';
+import { formatMoney, getLeagueName } from '../utils/format';
 
 interface ClubSelectScreenProps {
   saveSlots: SaveSlotSummary[];
@@ -21,27 +22,47 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
   onClearAllSaves,
 }) => {
   const initialData = useMemo(() => buildInitialSuperLigData(), []);
+  const [selectedLeague, setSelectedLeague] = useState<
+    'tr-super-lig' | 'tr-1-lig' | 'tr-2-lig-beyaz' | 'tr-2-lig-kirmizi'
+  >('tr-super-lig');
   const clubList = useMemo(
     () =>
-      Object.values(initialData.clubs).sort(
-        (a, b) => getClubOverall(b, initialData.players) - getClubOverall(a, initialData.players)
-      ),
-    [initialData]
+      Object.values(initialData.clubs)
+        .filter((c) => c.leagueId === selectedLeague)
+        .sort((a, b) => getClubOverall(b, initialData.players) - getClubOverall(a, initialData.players)),
+    [initialData, selectedLeague]
   );
 
-  const [selectedId, setSelectedId] = useState<string>(clubList[0].id);
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    const first = Object.values(initialData.clubs)
+      .filter((c) => c.leagueId === 'tr-super-lig')
+      .sort((a, b) => getClubOverall(b, initialData.players) - getClubOverall(a, initialData.players))[0];
+    return first?.id ?? 'galatasaray';
+  });
   const [managerName, setManagerName] = useState<string>('Teknik Direktör');
   const [search, setSearch] = useState('');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
-  const selectedClub = initialData.clubs[selectedId];
+  const handleSelectLeague = (
+    leagueId: 'tr-super-lig' | 'tr-1-lig' | 'tr-2-lig-beyaz' | 'tr-2-lig-kirmizi'
+  ) => {
+    setSelectedLeague(leagueId);
+    const firstInLeague = Object.values(initialData.clubs)
+      .filter((c) => c.leagueId === leagueId)
+      .sort((a, b) => getClubOverall(b, initialData.players) - getClubOverall(a, initialData.players))[0];
+    if (firstInLeague) {
+      setSelectedId(firstInLeague.id);
+    }
+  };
+
+  const selectedClub = initialData.clubs[selectedId] ?? clubList[0];
   const selectedOvr = getClubOverall(selectedClub, initialData.players);
   const selectedRoster = useMemo(
     () =>
       Object.values(initialData.players)
-        .filter((p) => p.clubId === selectedId)
+        .filter((p) => p.clubId === selectedClub.id)
         .sort((a, b) => b.overall - a.overall),
-    [initialData.players, selectedId]
+    [initialData.players, selectedClub.id]
   );
 
   const filteredClubs = clubList.filter(
@@ -62,15 +83,11 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#080d1a] via-[#080d1a]/70 to-transparent" />
         <div className="absolute inset-0 max-w-7xl mx-auto px-4 sm:px-6 flex flex-col justify-end pb-6">
-          <div className="flex items-center gap-3 mb-2">
-            <img
-              src="/icon.svg"
-              alt="Futbol Menajeri 2026"
-              className="w-12 h-12 rounded-xl border border-emerald-500/30 object-cover bg-[#080d1a]"
-            />
+          <div className="flex items-center gap-3.5 mb-2">
+            <FootballLogo size={54} className="shrink-0 shadow-lg shadow-emerald-950/50" />
             <div>
               <div className="text-xs text-emerald-400 font-semibold tracking-wide">
-                2026-27 TÜRKİYE SÜPER LİG KARİYER MODU
+                2026-27 TÜRKİYE LİGLERİ KARİYER MODU · SÜPER LİG, 1. LİG & 2. LİG
               </div>
               <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
                 FUTBOL MENAJERİ 2026
@@ -78,7 +95,7 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
             </div>
           </div>
           <p className="text-sm text-slate-300 max-w-2xl">
-            18 Süper Lig kulübünden birinin başına geç, kadronu yönet, transfer pazarlıklarını yürüt ve şampiyonluk mücadelesi ver.
+            Süper Lig, TFF 1. Lig ve TFF 2. Lig Beyaz / Kırmızı gruplarındaki 74 kulüpten birinin başına geç, kadronu yönet, üst lige çık veya şampiyonluk mücadelesi ver.
           </p>
         </div>
       </div>
@@ -156,10 +173,33 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
 
         {/* Main 2-column Club Picker */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: 18 Clubs Grid */}
+          {/* Left: League Tabs + 18 Clubs Grid */}
           <div className="lg:col-span-7 space-y-4">
+            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#0F172A] border border-white/10 rounded-xl w-fit">
+              {[
+                { id: 'tr-super-lig' as const, label: 'Süper Lig (18)' },
+                { id: 'tr-1-lig' as const, label: 'TFF 1. Lig (20)' },
+                { id: 'tr-2-lig-beyaz' as const, label: '2. Lig Beyaz (18)' },
+                { id: 'tr-2-lig-kirmizi' as const, label: '2. Lig Kırmızı (18)' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => handleSelectLeague(tab.id)}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    selectedLeague === tab.id
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="font-display text-2xl font-bold text-white">Kulüp Seçimi (18 Takım)</h2>
+              <h2 className="font-display text-2xl font-bold text-white">
+                {getLeagueName(selectedLeague)} ({clubList.length} Takım)
+              </h2>
               <input
                 type="text"
                 value={search}
@@ -207,7 +247,9 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
             <div className="flex items-center gap-4 pb-4 border-b border-white/10">
               <ClubCrest club={selectedClub} size={56} />
               <div className="min-w-0">
-                <div className="text-xs text-slate-400">{selectedClub.city} · {selectedClub.leagueId === 'tr-super-lig' ? 'Türkiye Süper Lig' : ''}</div>
+                <div className="text-xs text-slate-400">
+                  {selectedClub.city} · {getLeagueName(selectedClub.leagueId)}
+                </div>
                 <h3 className="font-display text-3xl font-bold text-white truncate">{selectedClub.name}</h3>
                 <div className="text-xs text-slate-300 mt-0.5">
                   Mevcut Teknik Direktör: <span className="text-white font-medium">{selectedClub.managerName}</span>

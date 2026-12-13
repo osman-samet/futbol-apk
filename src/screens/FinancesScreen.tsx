@@ -1,27 +1,18 @@
 import React, { useState } from 'react';
-import { Wallet, ShieldCheck, Save, Download, Upload, Database, Smartphone } from 'lucide-react';
+import { Wallet, Save, Trophy } from 'lucide-react';
 import { CareerState } from '../types/game';
-import { FOOTBALL_DATA_SOURCES } from '../services/dataSync';
 import { formatMoney } from '../utils/format';
 
 interface FinancesScreenProps {
   state: CareerState;
   onAdjustBudget: (transferDelta: number) => void;
   onSaveToSlot: (slotId: string) => void;
-  onExportSave: () => void;
-  onImportSave: (jsonStr: string) => void;
-  onSyncOpenData: () => void;
-  syncStatus: string | null;
 }
 
 export const FinancesScreen: React.FC<FinancesScreenProps> = ({
   state,
   onAdjustBudget,
   onSaveToSlot,
-  onExportSave,
-  onImportSave,
-  onSyncOpenData,
-  syncStatus,
 }) => {
   const club = state.clubs[state.userClubId];
   const weeklyWages = Object.values(state.players)
@@ -29,22 +20,15 @@ export const FinancesScreen: React.FC<FinancesScreenProps> = ({
     .reduce((acc, p) => acc + p.wage, 0);
   const [saveToast, setSaveToast] = useState<string | null>(null);
 
+  const clubTrophies = (state.trophies ?? []).filter((t) => t.clubId === club.id);
+  const managerTrophies = (state.trophies ?? []).filter(
+    (t) => t.wonByUser || (t.wonByUser === undefined && t.clubId === club.id)
+  );
+
   const handleSlotSave = (slotId: string, label: string) => {
     onSaveToSlot(slotId);
     setSaveToast(`${label} kaydedildi.`);
     setTimeout(() => setSaveToast(null), 2500);
-  };
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onImportSave(reader.result);
-      }
-    };
-    reader.readAsText(file);
   };
 
   return (
@@ -145,16 +129,15 @@ export const FinancesScreen: React.FC<FinancesScreenProps> = ({
           </div>
         </div>
 
-        {/* Right: Save System, APK & Open Data Sources */}
+        {/* Right: Save Slots & Trophy Summary */}
         <div className="lg:col-span-5 space-y-6">
-          {/* Save & Backup */}
           <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-5 space-y-4">
             <div className="flex items-center gap-2">
               <Save className="w-4 h-4 text-emerald-400" />
               <h2 className="font-display text-xl font-bold text-white">Kariyer Kayıt Sistemi</h2>
             </div>
             <p className="text-xs text-slate-400">
-              Oyununuz her işlemde otomatik olarak cihaz hafızasına kaydedilir. Ek yedek slotları ve JSON yedekleme aşağıdadır.
+              Oyununuz her işlemde otomatik olarak cihaz hafızasına kaydedilir. Ek yedek slotlarına manuel kayıt da alabilirsiniz.
             </p>
 
             <div className="grid grid-cols-3 gap-2">
@@ -178,75 +161,43 @@ export const FinancesScreen: React.FC<FinancesScreenProps> = ({
                 {saveToast}
               </div>
             )}
-
-            <div className="flex flex-wrap gap-2 pt-2 border-t border-white/10">
-              <button
-                onClick={onExportSave}
-                className="flex-1 py-2 px-3 rounded-xl bg-[#162033] hover:bg-slate-800 border border-white/10 text-xs font-medium text-white flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-400" />
-                <span>JSON Dışa Aktar</span>
-              </button>
-              <label className="flex-1 py-2 px-3 rounded-xl bg-[#162033] hover:bg-slate-800 border border-white/10 text-xs font-medium text-white flex items-center justify-center gap-1.5 cursor-pointer">
-                <Upload className="w-3.5 h-3.5 text-sky-400" />
-                <span>JSON İçe Aktar</span>
-                <input type="file" accept="application/json" onChange={handleFileUpload} className="hidden" />
-              </label>
-            </div>
           </div>
 
-          {/* Data Sources & APK Info */}
           <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Database className="w-4 h-4 text-sky-400" />
-                <h2 className="font-display text-xl font-bold text-white">Veri Kaynakları ve Lisans</h2>
-              </div>
-              <button
-                onClick={onSyncOpenData}
-                className="text-xs text-emerald-400 hover:underline cursor-pointer"
-              >
-                Şimdi Doğrula
-              </button>
+            <div className="flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-amber-400" />
+              <h2 className="font-display text-xl font-bold text-white">Kulüp & Kariyer Kupa Özeti</h2>
             </div>
 
-            {syncStatus && (
-              <div className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-2.5">
-                {syncStatus}
-              </div>
-            )}
-
-            <div className="space-y-2.5 text-xs">
-              {FOOTBALL_DATA_SOURCES.map((ds) => (
-                <div key={ds.name} className="p-3 rounded-xl bg-[#162033] border border-white/5 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-white">{ds.name}</span>
-                    <span className="text-[11px] text-emerald-400 shrink-0">
-                      {ds.apiKeyRequired ? 'Anahtar Gerekli' : 'Anahtarsız'}
-                    </span>
-                  </div>
-                  <div className="text-slate-400">{ds.cost}</div>
-                  <div className="text-slate-300">{ds.notes}</div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3.5 rounded-xl bg-[#162033] border border-white/5">
+                <div className="text-[11px] text-slate-400">Kariyer Kupalarım</div>
+                <div className="font-mono-num text-2xl font-bold text-amber-400 mt-0.5">
+                  {managerTrophies.length}
                 </div>
-              ))}
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#162033] border border-white/5">
+                <div className="text-[11px] text-slate-400">{club.shortName} Kupaları</div>
+                <div className="font-mono-num text-2xl font-bold text-emerald-400 mt-0.5">
+                  {clubTrophies.length}
+                </div>
+              </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-[#080d1a] border border-white/10 text-xs space-y-1.5">
-              <div className="flex items-center gap-1.5 font-semibold text-white">
-                <Smartphone className="w-4 h-4 text-emerald-400" />
-                <span>Android APK Derleme (GitHub Actions)</span>
+            {clubTrophies.length > 0 ? (
+              <div className="divide-y divide-white/5 text-xs">
+                {clubTrophies.map((t, idx) => (
+                  <div key={`${t.seasonLabel}_${t.competition}_${idx}`} className="py-2 flex items-center justify-between">
+                    <span className="text-white font-medium">{t.competition}</span>
+                    <span className="font-mono-num text-amber-300">{t.seasonLabel}</span>
+                  </div>
+                ))}
               </div>
-              <p className="text-slate-400">
-                Android Studio olmadan APK üretmek için projedeki{' '}
-                <code className="text-emerald-300">.github/workflows/android-apk.yml</code> iş akışını GitHub
-                Actions üzerinden çalıştırıp <code className="text-emerald-300">FutbolMenajeri2026-debug.apk</code>{' '}
-                dosyasını indirebilirsiniz.
+            ) : (
+              <p className="text-xs text-slate-400">
+                Bu kulüple henüz kupa kazanılmadı. Lig şampiyonluğu, Türkiye Kupası veya Süper Kupa kazanarak müzeyi doldurun.
               </p>
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-400 pt-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Tüm kulüp armaları lisanssız görsel içermeyen özgün vektör çizimdir.</span>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       </div>

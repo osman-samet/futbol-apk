@@ -65,6 +65,9 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
               <span className="font-mono-num text-xl font-bold text-white leading-none">{player.overall}</span>
               <span className={`text-[11px] font-bold mt-1 ${positionTextColor(player.position)}`}>
                 {formatPositionTr(player.position)}
+                {player.secondaryPositions && player.secondaryPositions.length > 0
+                  ? `/${player.secondaryPositions.map(formatPositionTr).join('/')}`
+                  : ''}
               </span>
             </div>
             <div className="min-w-0">

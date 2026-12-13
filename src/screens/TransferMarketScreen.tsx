@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { ClubCrest } from '../components/ClubCrest';
 import { CareerState, Player, Position } from '../types/game';
-import { formatMoney, formatPositionTr, positionTextColor } from '../utils/format';
+import { formatMoney, formatPositionTr, getLeagueShortName, positionTextColor } from '../utils/format';
 import { evaluateTransferOffer } from '../engine/seasonEngine';
 
 export type TransferTabId = 'market' | 'offers' | 'sell';
@@ -56,7 +56,10 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
   const userClub = state.clubs[state.userClubId];
   const [search, setSearch] = useState('');
   const [pos, setPos] = useState<'ALL' | Position>('ALL');
-  const [minOvr, setMinOvr] = useState(65);
+  const [leagueFilter, setLeagueFilter] = useState<
+    'ALL' | 'tr-super-lig' | 'tr-1-lig' | 'tr-2-lig-all' | 'tr-2-lig-beyaz' | 'tr-2-lig-kirmizi'
+  >('ALL');
+  const [minOvr, setMinOvr] = useState(55);
   const [maxAge, setMaxAge] = useState(39);
   const [maxValMillions, setMaxValMillions] = useState(50);
   const [statusFilter, setStatusFilter] = useState<'all' | 'listed' | 'loan' | 'free'>('all');
@@ -91,6 +94,17 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
     return Object.values(state.players)
       .filter((p) => {
         if (p.clubId === userClub.id) return false;
+        if (leagueFilter !== 'ALL') {
+          const pClub = p.clubId ? state.clubs[p.clubId] : null;
+          if (!pClub) return false;
+          if (leagueFilter === 'tr-2-lig-all') {
+            if (pClub.leagueId !== 'tr-2-lig-beyaz' && pClub.leagueId !== 'tr-2-lig-kirmizi') {
+              return false;
+            }
+          } else if (pClub.leagueId !== leagueFilter) {
+            return false;
+          }
+        }
         if (pos !== 'ALL' && p.position !== pos) return false;
         if (p.overall < minOvr) return false;
         if (p.age > maxAge) return false;
@@ -102,8 +116,8 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
         return true;
       })
       .sort((a, b) => b.overall - a.overall)
-      .slice(0, 75);
-  }, [state.players, userClub.id, pos, minOvr, maxAge, maxValMillions, statusFilter, search]);
+      .slice(0, 200);
+  }, [state.players, state.clubs, userClub.id, leagueFilter, pos, minOvr, maxAge, maxValMillions, statusFilter, search]);
 
   const ownPlayers = useMemo(() => {
     return Object.values(state.players)
@@ -206,8 +220,8 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
       {activeTab === 'market' && (
         <>
           {/* Filters */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 bg-[#0F172A] border border-white/10 rounded-xl p-4">
-            <div className="lg:col-span-2 relative">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#0F172A] border border-white/10 rounded-xl p-4">
+            <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -217,6 +231,19 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
                 className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#080d1a] border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
+
+            <select
+              value={leagueFilter}
+              onChange={(e) => setLeagueFilter(e.target.value as typeof leagueFilter)}
+              className="px-3 py-2 rounded-lg bg-[#080d1a] border border-white/10 text-xs text-white"
+            >
+              <option value="ALL">Tüm Ligler (74 Kulüp)</option>
+              <option value="tr-super-lig">Süper Lig (18)</option>
+              <option value="tr-1-lig">TFF 1. Lig (20)</option>
+              <option value="tr-2-lig-all">TFF 2. Lig (Beyaz & Kırmızı)</option>
+              <option value="tr-2-lig-beyaz">2. Lig Beyaz Grup (18)</option>
+              <option value="tr-2-lig-kirmizi">2. Lig Kırmızı Grup (18)</option>
+            </select>
 
             <select
               value={pos}
@@ -241,11 +268,11 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
               <option value="free">Serbest Oyuncular</option>
             </select>
 
-            <div>
+            <div className="sm:col-span-2 lg:col-span-2">
               <label className="block text-[10px] text-slate-400 mb-0.5">Min Güç: {minOvr}</label>
               <input
                 type="range"
-                min={60}
+                min={55}
                 max={86}
                 value={minOvr}
                 onChange={(e) => setMinOvr(Number(e.target.value))}
@@ -253,7 +280,7 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
               />
             </div>
 
-            <div>
+            <div className="sm:col-span-2 lg:col-span-2">
               <label className="block text-[10px] text-slate-400 mb-0.5">
                 Max Yaş: {maxAge} · Max €{maxValMillions}M
               </label>
@@ -288,12 +315,12 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
               <span className="font-mono-num text-slate-500 shrink-0">{marketPlayers.length} oyuncu</span>
             </div>
 
-            <div className="overflow-x-auto touch-pan-x">
+            <div className="overflow-x-auto touch-auto">
               <table className="w-full min-w-[1080px] text-xs">
                 <thead>
                   <tr className="text-slate-400 border-b border-white/10 bg-[#0B1222]">
-                    <th className="py-3 px-4 text-left font-medium min-w-[205px]">
-                      Mevki · Oyuncu
+                    <th className="py-3 px-4 text-left font-medium min-w-[230px]">
+                      Mevki · Oyuncu (Güç)
                     </th>
                     <th className="py-3 px-3 text-left font-medium">Kulüp</th>
                     <th className="py-3 px-3 text-center font-medium">Yaş</th>
@@ -324,15 +351,27 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
                               onClick={() => onSelectPlayer(p)}
                               className="text-left hover:text-emerald-400 cursor-pointer min-w-0"
                             >
-                              <div className="font-semibold text-white">
-                                {p.name}
+                              <div className="flex items-center gap-2 font-semibold text-white">
+                                <span>{p.name}</span>
+                                <span className="font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">
+                                  {p.overall}
+                                </span>
                               </div>
-                              <div className="text-[11px] text-slate-400">{p.nationality}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {p.nationality} · {p.age} yaş
+                              </div>
                             </button>
                           </div>
                         </td>
                         <td className="py-3 px-3 text-slate-300 whitespace-nowrap">
-                          {c ? c.name : <span className="text-emerald-400 font-medium">Serbest</span>}
+                          {c ? (
+                            <div>
+                              <div className="text-slate-200">{c.name}</div>
+                              <div className="text-[10px] text-slate-500">{getLeagueShortName(c.leagueId)}</div>
+                            </div>
+                          ) : (
+                            <span className="text-emerald-400 font-medium">Serbest</span>
+                          )}
                         </td>
                         <td className="py-3 px-3 text-center font-mono-num font-semibold text-white">
                           {p.age}
@@ -500,12 +539,12 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
             </div>
             <div className="text-[11px] text-slate-400 shrink-0">Minimum kadro: 15 oyuncu</div>
           </div>
-          <div className="overflow-x-auto touch-pan-x">
+          <div className="overflow-x-auto touch-auto">
             <table className="w-full min-w-[900px] text-xs">
               <thead>
                 <tr className="text-slate-400 border-b border-white/10 bg-[#0B1222]">
-                  <th className="py-3 px-4 text-left font-medium min-w-[200px]">
-                    Mevki · Oyuncu
+                  <th className="py-3 px-4 text-left font-medium min-w-[220px]">
+                    Mevki · Oyuncu (Güç)
                   </th>
                   <th className="py-3 px-3 text-center font-medium">Yaş</th>
                   <th className="py-3 px-3 text-center font-medium">GÜÇ / POT</th>
@@ -528,9 +567,12 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
                           </span>
                           <button
                             onClick={() => onSelectPlayer(p)}
-                            className="font-semibold text-white hover:text-emerald-400 text-left cursor-pointer"
+                            className="flex items-center gap-2 font-semibold text-white hover:text-emerald-400 text-left cursor-pointer"
                           >
-                            {p.name}
+                            <span>{p.name}</span>
+                            <span className="font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">
+                              {p.overall}
+                            </span>
                           </button>
                         </div>
                       </td>
@@ -613,8 +655,8 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
       {leagueTransferNews.length > 0 && (
         <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-white">Ligdeki Son Transfer Hareketleri</h2>
-            <span className="text-[11px] text-slate-400">Tüm Süper Lig kulüpleri</span>
+            <h2 className="font-display text-lg font-bold text-white">Son Transfer Hareketleri</h2>
+            <span className="text-[11px] text-slate-400">Türkiye ligleri (74 kulüp)</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {leagueTransferNews.map((item) => (

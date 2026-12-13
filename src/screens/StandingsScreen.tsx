@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { CareerState, LeagueStandingRow } from '../types/game';
 import { ClubCrest } from '../components/ClubCrest';
+import { computeStandings } from '../engine/seasonEngine';
+import { getLeagueName } from '../utils/format';
 
 interface StandingsScreenProps {
   state: CareerState;
@@ -8,33 +10,96 @@ interface StandingsScreenProps {
 }
 
 export const StandingsScreen: React.FC<StandingsScreenProps> = ({ state, standings }) => {
+  const [viewLeagueId, setViewLeagueId] = useState<string>(state.leagueId);
+
+  const displayedStandings = useMemo(() => {
+    if (viewLeagueId === state.leagueId) return standings;
+    return computeStandings(state.clubs, state.fixtures, viewLeagueId);
+  }, [viewLeagueId, state.leagueId, state.clubs, state.fixtures, standings]);
+
+  const isSuperLig = viewLeagueId === 'tr-super-lig';
+  const is1Lig = viewLeagueId === 'tr-1-lig';
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="font-display text-3xl font-bold text-white">Süper Lig Puan Durumu</h1>
-        <p className="text-xs text-slate-400 mt-1">
-          {state.seasonLabel} Sezonu · Galibiyet 3 Puan, Beraberlik 1 Puan, Mağlubiyet 0 Puan
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl font-bold text-white">
+            {getLeagueName(viewLeagueId)} Puan Durumu
+          </h1>
+          <p className="text-xs text-slate-400 mt-1">
+            {state.seasonLabel} Sezonu · Galibiyet 3 Puan, Beraberlik 1 Puan, Mağlubiyet 0 Puan
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F172A] border border-white/10 rounded-xl self-start">
+          {[
+            { id: 'tr-super-lig', label: 'Süper Lig' },
+            { id: 'tr-1-lig', label: 'TFF 1. Lig' },
+            { id: 'tr-2-lig-beyaz', label: '2. Lig Beyaz' },
+            { id: 'tr-2-lig-kirmizi', label: '2. Lig Kırmızı' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setViewLeagueId(tab.id)}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                viewLeagueId === tab.id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Explicit Text Legend */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-300 bg-[#0F172A] border border-white/10 rounded-xl px-4 py-3">
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
-          <span>1. Şampiyonlar Ligi (Direkt)</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-sm bg-sky-500 inline-block" />
-          <span>2. Şampiyonlar Ligi Elemeleri</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block" />
-          <span>3-4. UEFA Avrupa / Konferans Ligi</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" />
-          <span>16-18. Küme Düşme Hattı</span>
-        </div>
+        {isSuperLig ? (
+          <>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
+              <span>1. Şampiyonlar Ligi (Direkt)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-sky-500 inline-block" />
+              <span>2. Şampiyonlar Ligi Elemeleri</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block" />
+              <span>3-4. UEFA Avrupa / Konferans Ligi</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" />
+              <span>16-18. TFF 1. Lig&apos;e Düşme Hattı</span>
+            </div>
+          </>
+        ) : is1Lig ? (
+          <>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
+              <span>1-3. Süper Lig&apos;e Yükselme Hattı</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block" />
+              <span>4-7. Üst Sıra Takip</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" />
+              <span>17-20. TFF 2. Lig&apos;e Düşme Hattı</span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
+              <span>1-2. TFF 1. Lig&apos;e Doğrudan Yükselme Hattı</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block" />
+              <span>3-6. Üst Sıra Takip</span>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="rounded-2xl bg-[#0F172A] border border-white/10 overflow-hidden">
@@ -56,16 +121,25 @@ export const StandingsScreen: React.FC<StandingsScreenProps> = ({ state, standin
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
-              {standings.map((row, idx) => {
+              {displayedStandings.map((row, idx) => {
                 const rank = idx + 1;
                 const club = state.clubs[row.clubId];
                 const isMe = row.clubId === state.userClubId;
 
                 let zoneColor = 'text-slate-400';
-                if (rank === 1) zoneColor = 'text-emerald-400';
-                else if (rank === 2) zoneColor = 'text-sky-400';
-                else if (rank <= 4) zoneColor = 'text-amber-400';
-                else if (rank >= 16) zoneColor = 'text-rose-400';
+                if (isSuperLig) {
+                  if (rank === 1) zoneColor = 'text-emerald-400';
+                  else if (rank === 2) zoneColor = 'text-sky-400';
+                  else if (rank <= 4) zoneColor = 'text-amber-400';
+                  else if (rank >= 16) zoneColor = 'text-rose-400';
+                } else if (is1Lig) {
+                  if (rank <= 3) zoneColor = 'text-emerald-400';
+                  else if (rank <= 7) zoneColor = 'text-amber-400';
+                  else if (rank >= 17) zoneColor = 'text-rose-400';
+                } else {
+                  if (rank <= 2) zoneColor = 'text-emerald-400';
+                  else if (rank <= 6) zoneColor = 'text-amber-400';
+                }
 
                 return (
                   <tr
