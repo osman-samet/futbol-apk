@@ -13,6 +13,7 @@ interface PlayerProfileModalProps {
   onToggleTransferList?: (playerId: string) => void;
   onToggleLoanList?: (playerId: string) => void;
   onRenewContract?: (playerId: string, newWage: number, extraYears: number) => { ok: boolean; msg: string };
+  onRetirePlayer?: (playerId: string) => void;
   onOpenTransferModal?: (player: Player) => void;
 }
 
@@ -35,9 +36,11 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   onToggleTransferList,
   onToggleLoanList,
   onRenewContract,
+  onRetirePlayer,
   onOpenTransferModal,
 }) => {
   const [renewOpen, setRenewOpen] = useState(false);
+  const [confirmRetire, setConfirmRetire] = useState(false);
   const [newWage, setNewWage] = useState(Math.round(player.wage * 1.12));
   const [extraYears, setExtraYears] = useState(2);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -94,6 +97,14 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="text-amber-400">Altyapı Oyuncusu</span>
+                  </>
+                )}
+                {player.isRegen && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-sky-400">
+                      Gençleşen Yetenek{player.retiredLegendFrom ? ` (${player.retiredLegendFrom} yerine)` : ''}
+                    </span>
                   </>
                 )}
               </div>
@@ -287,6 +298,41 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                   Teklifi Onayla
                 </button>
               </div>
+            </div>
+          )}
+
+          {isUserPlayer && player.age >= 35 && onRetirePlayer && (
+            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-rose-200">
+                <span className="font-semibold text-white">Emeklilik Zamanı (35+ Yaş):</span> Oyuncuyu emekliye ayırdığınızda yerine 17-18 yaşında, daha düşük OVL ama yüksek potansiyelli bir genç yetenek kadroya katılır.
+              </div>
+              {!confirmRetire ? (
+                <button
+                  onClick={() => setConfirmRetire(true)}
+                  className="px-3.5 py-2 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 text-xs font-semibold shrink-0 cursor-pointer"
+                >
+                  Emekli Et (Gençleştir)
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => {
+                      onRetirePlayer(player.id);
+                      setConfirmRetire(false);
+                      setFeedback(`${player.name} emekliye ayrıldı ve genç yetenek kadroya eklendi.`);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Onayla
+                  </button>
+                  <button
+                    onClick={() => setConfirmRetire(false)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs cursor-pointer"
+                  >
+                    Vazgeç
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

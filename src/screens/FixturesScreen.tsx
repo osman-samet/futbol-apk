@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Trophy } from 'lucide-react';
 import { CareerState } from '../types/game';
 import { ClubCrest } from '../components/ClubCrest';
 import { MatchGoalScorers, getMatchResultLabel } from '../components/MatchGoalScorers';
+import { getLeagueTotalWeeks } from '../engine/seasonEngine';
 import { getLeagueName, getLeagueShortName } from '../utils/format';
 
 interface FixturesScreenProps {
@@ -15,9 +16,10 @@ export const FixturesScreen: React.FC<FixturesScreenProps> = ({ state }) => {
   );
   const [selectedLeague, setSelectedLeague] = useState<string>(state.leagueId);
   const [mode, setMode] = useState<'week' | 'my-club' | 'cups'>('week');
+  const [cupFilter, setCupFilter] = useState<'all' | 'ucl' | 'domestic'>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const maxLeagueWeeks = selectedLeague === 'tr-1-lig' ? 38 : 34;
+  const maxLeagueWeeks = getLeagueTotalWeeks(selectedLeague);
   const effectiveWeek = Math.min(selectedWeek, maxLeagueWeeks);
 
   const weekFixtures = state.fixtures.filter(
@@ -26,10 +28,15 @@ export const FixturesScreen: React.FC<FixturesScreenProps> = ({ state }) => {
   const myClubFixtures = state.fixtures.filter(
     (f) => f.homeClubId === state.userClubId || f.awayClubId === state.userClubId
   );
-  const cupFixtures = (state.cupFixtures ?? []).slice().sort((a, b) => {
+  const allCupFixtures = (state.cupFixtures ?? []).slice().sort((a, b) => {
     const wa = a.scheduledAfterWeek ?? 99;
     const wb = b.scheduledAfterWeek ?? 99;
     return wa - wb;
+  });
+  const cupFixtures = allCupFixtures.filter((f) => {
+    if (cupFilter === 'ucl') return f.competition === 'champions_league';
+    if (cupFilter === 'domestic') return f.competition !== 'champions_league';
+    return true;
   });
 
   const visibleFixtures =
@@ -43,9 +50,9 @@ export const FixturesScreen: React.FC<FixturesScreenProps> = ({ state }) => {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl font-bold text-white">Fikstür & Kupalar</h1>
+          <h1 className="font-display text-3xl font-bold text-white">Fikstür &amp; Kupalar</h1>
           <p className="text-xs text-slate-400 mt-1">
-            {state.seasonLabel} {getLeagueName(state.leagueId)}, Türkiye Kupası ve TFF Süper Kupa Takvimi
+            {state.seasonLabel} {getLeagueName(state.leagueId)}, UEFA Şampiyonlar Ligi, Türkiye Kupası ve Süper Kupa Takvimi
           </p>
         </div>
 
@@ -73,30 +80,51 @@ export const FixturesScreen: React.FC<FixturesScreenProps> = ({ state }) => {
             }`}
           >
             <Trophy className="w-3.5 h-3.5" />
-            <span>Kupalar ({cupFixtures.length})</span>
+            <span>Kupalar ({allCupFixtures.length})</span>
           </button>
         </div>
       </div>
 
       {mode === 'week' && (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F172A] border border-white/10 rounded-xl w-fit">
-            {[
-              { id: 'tr-super-lig', label: 'Süper Lig' },
-              { id: 'tr-1-lig', label: 'TFF 1. Lig' },
-              { id: 'tr-2-lig-beyaz', label: '2. Lig Beyaz' },
-              { id: 'tr-2-lig-kirmizi', label: '2. Lig Kırmızı' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setSelectedLeague(tab.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-                  selectedLeague === tab.id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F172A] border border-white/10 rounded-xl w-fit">
+              {[
+                { id: 'tr-super-lig', label: 'Süper Lig' },
+                { id: 'tr-1-lig', label: 'TFF 1. Lig' },
+                { id: 'tr-2-lig-beyaz', label: '2. Lig Beyaz' },
+                { id: 'tr-2-lig-kirmizi', label: '2. Lig Kırmızı' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setSelectedLeague(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                    selectedLeague === tab.id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F172A] border border-white/10 rounded-xl w-fit">
+              {[
+                { id: 'en-premier-league', label: 'Premier League' },
+                { id: 'es-la-liga', label: 'LaLiga' },
+                { id: 'it-serie-a', label: 'Serie A' },
+                { id: 'de-bundesliga', label: 'Bundesliga' },
+                { id: 'fr-ligue-1', label: 'Ligue 1' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setSelectedLeague(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                    selectedLeague === tab.id ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex items-center justify-between bg-[#0F172A] border border-white/10 rounded-xl p-3">
@@ -132,20 +160,52 @@ export const FixturesScreen: React.FC<FixturesScreenProps> = ({ state }) => {
         </div>
       )}
 
-      {mode === 'cups' && seasonTrophies.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {seasonTrophies.map((t, idx) => (
-            <div
-              key={`${t.competition}_${idx}`}
-              className="rounded-xl bg-[#0F172A] border border-amber-500/35 p-4 flex items-center gap-3"
-            >
-              <Trophy className="w-6 h-6 text-amber-400 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-[11px] text-amber-300 font-semibold">{t.competition} Şampiyonu</div>
-                <div className="text-sm font-bold text-white truncate">{t.clubName}</div>
-              </div>
+      {mode === 'cups' && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F172A] border border-white/10 rounded-xl w-fit">
+            {[
+              { id: 'all' as const, label: `Tüm Kupalar (${allCupFixtures.length})` },
+              {
+                id: 'ucl' as const,
+                label: `UEFA Şampiyonlar Ligi (${allCupFixtures.filter((f) => f.competition === 'champions_league').length})`,
+              },
+              {
+                id: 'domestic' as const,
+                label: `Türkiye Kupası & Süper Kupa (${allCupFixtures.filter((f) => f.competition !== 'champions_league').length})`,
+              },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setCupFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                  cupFilter === tab.id
+                    ? tab.id === 'ucl'
+                      ? 'bg-sky-600 text-white'
+                      : 'bg-amber-600 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {seasonTrophies.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {seasonTrophies.map((t, idx) => (
+                <div
+                  key={`${t.competition}_${idx}`}
+                  className="rounded-xl bg-[#0F172A] border border-amber-500/35 p-4 flex items-center gap-3"
+                >
+                  <Trophy className="w-6 h-6 text-amber-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-amber-300 font-semibold">{t.competition} Şampiyonu</div>
+                    <div className="text-sm font-bold text-white truncate">{t.clubName}</div>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
       )}
 
@@ -157,6 +217,7 @@ export const FixturesScreen: React.FC<FixturesScreenProps> = ({ state }) => {
           const isUserMatch =
             fix.homeClubId === state.userClubId || fix.awayClubId === state.userClubId;
           const isExpanded = expandedId === fix.id;
+          const isUcl = fix.competition === 'champions_league';
           const goalEvents = fix.events.filter((e) => e.type === 'goal');
           const resultInfo =
             fix.played && fix.homeGoals !== null && fix.awayGoals !== null
@@ -180,7 +241,15 @@ export const FixturesScreen: React.FC<FixturesScreenProps> = ({ state }) => {
               }`}
             >
               <div className="px-4 pt-2.5 flex items-center justify-between text-[11px]">
-                <span className={mode === 'cups' ? 'text-amber-300 font-semibold' : 'text-slate-400'}>
+                <span
+                  className={
+                    mode === 'cups'
+                      ? isUcl
+                        ? 'text-sky-300 font-semibold'
+                        : 'text-amber-300 font-semibold'
+                      : 'text-slate-400'
+                  }
+                >
                   {mode === 'cups'
                     ? `${fix.cupRoundLabel} · ${(fix.scheduledAfterWeek ?? 0)}. Hafta Sonrası`
                     : `${getLeagueShortName(fix.leagueId)} · ${fix.week}. Hafta`}

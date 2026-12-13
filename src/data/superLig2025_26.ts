@@ -1,6 +1,8 @@
 import { Club, FormationName, LeagueConfig, Player, PlayerAttributes, Position, Tactics } from '../types/game';
 import { FORMATIONS, getPositionFitPenalty } from './formations';
 import { LOWER_LEAGUE_CLUB_SEEDS } from './lowerLeagues2025_26';
+import { EUROPEAN_LEAGUE_CLUB_SEEDS } from './europeanLeagues2025_26';
+import { getLeagueName } from '../utils/format';
 
 export const LEAGUE_CATALOG: LeagueConfig[] = [
   {
@@ -45,26 +47,17 @@ export const LEAGUE_CATALOG: LeagueConfig[] = [
     country: 'İngiltere',
     season: '2026-27',
     teamCount: 20,
-    status: 'planned',
-    description: 'Sonraki güncelleme paketi için genişletilebilir modül.',
+    status: 'active',
+    description: 'En yüksek yayın gelirine ve kulüp piyasa değerine sahip lig.',
   },
   {
     id: 'es-la-liga',
-    name: 'La Liga',
+    name: 'LaLiga',
     country: 'İspanya',
     season: '2026-27',
     teamCount: 20,
-    status: 'planned',
-    description: 'Sonraki güncelleme paketi için genişletilebilir modül.',
-  },
-  {
-    id: 'de-bundesliga',
-    name: 'Bundesliga',
-    country: 'Almanya',
-    season: '2026-27',
-    teamCount: 18,
-    status: 'planned',
-    description: 'Sonraki güncelleme paketi için genişletilebilir modül.',
+    status: 'active',
+    description: 'Teknik oyun yapısı ve Real Madrid–Barcelona rekabetiyle öne çıkan lig.',
   },
   {
     id: 'it-serie-a',
@@ -72,22 +65,40 @@ export const LEAGUE_CATALOG: LeagueConfig[] = [
     country: 'İtalya',
     season: '2026-27',
     teamCount: 20,
-    status: 'planned',
-    description: 'Sonraki güncelleme paketi için genişletilebilir modül.',
+    status: 'active',
+    description: 'Taktiksel derinliği ve köklü kulüp geleneğiyle bilinen lig.',
+  },
+  {
+    id: 'de-bundesliga',
+    name: 'Bundesliga',
+    country: 'Almanya',
+    season: '2026-27',
+    teamCount: 18,
+    status: 'active',
+    description: 'Yüksek tribün doluluk oranları ve taraftar kültürüyle dikkat çeken lig.',
+  },
+  {
+    id: 'fr-ligue-1',
+    name: 'Ligue 1',
+    country: 'Fransa',
+    season: '2026-27',
+    teamCount: 18,
+    status: 'active',
+    description: 'Genç yetenek ihracatı ve zirve yarışıyla öne çıkan lig.',
   },
   {
     id: 'uefa-cups',
-    name: 'Avrupa Kupaları (UCL / UEL / UECL)',
+    name: 'UEFA Şampiyonlar Ligi',
     country: 'Avrupa',
     season: '2026-27',
-    teamCount: 36,
-    status: 'planned',
-    description: 'Lig sıralamasına göre Avrupa kupası eleme ve lig aşaması modülü.',
+    teamCount: 16,
+    status: 'active',
+    description: 'Avrupa\'nın zirve ligleri ve Süper Lig\'den 16 elit kulübün eleme usulü dev turnuvası.',
   },
 ];
 
 let pSeq = 1;
-function makeAttributes(pos: Position, ovr: number): PlayerAttributes {
+export function makeAttributes(pos: Position, ovr: number): PlayerAttributes {
   const clamp = (v: number) => Math.max(30, Math.min(97, Math.round(v)));
   if (pos === 'GK') {
     return {
@@ -137,15 +148,52 @@ function makeAttributes(pos: Position, ovr: number): PlayerAttributes {
   };
 }
 
-function calcMarketValue(ovr: number, age: number, pot: number): number {
+export function calcMarketValue(ovr: number, age: number, pot: number): number {
   const base = Math.pow(Math.max(1, ovr - 52), 2.35) * 4200;
   const ageFactor = age <= 22 ? 1.38 : age <= 26 ? 1.15 : age <= 29 ? 0.92 : age <= 32 ? 0.62 : 0.35;
   const potBonus = Math.max(0, pot - ovr) * 180_000;
   return Math.round((base * ageFactor + potBonus) / 50_000) * 50_000;
 }
 
-function calcWeeklyWage(ovr: number, marketValue: number): number {
+export function calcWeeklyWage(ovr: number, marketValue: number): number {
   return Math.max(3500, Math.round((marketValue * 0.0042 + Math.pow(Math.max(1, ovr - 55), 1.8) * 140) / 500) * 500);
+}
+
+export function createRegenFromPlayer(p: Player): Player {
+  const newAge = p.age % 2 === 0 ? 17 : 18;
+  const newOvr = Math.max(54, Math.min(67, p.overall - 15));
+  const newPot = Math.max(76, Math.min(91, Math.max(p.overall, p.potential)));
+  const newValue = calcMarketValue(newOvr, newAge, newPot);
+  const newWage = calcWeeklyWage(newOvr, newValue);
+  return {
+    ...p,
+    age: newAge,
+    overall: newOvr,
+    potential: newPot,
+    marketValue: newValue,
+    wage: newWage,
+    contractYears: 4,
+    attributes: makeAttributes(p.position, newOvr),
+    condition: 96,
+    morale: 82,
+    injuryWeeks: 0,
+    suspendedMatches: 0,
+    yellowCards: 0,
+    redCards: 0,
+    goals: 0,
+    assists: 0,
+    appearances: 0,
+    cleanSheets: 0,
+    ratingSum: 0,
+    ratingCount: 0,
+    trainingXp: 0,
+    seasonTrainingGains: 0,
+    trainingTargetPosition: null,
+    trainingPositionProgress: 0,
+    isRegen: true,
+    retiredLegendFrom: p.name,
+    dataSourceNote: `Emeklilik Sonrası Gençleşen Altyapı Yeteneği (${p.age} -> ${newAge} yaş)`,
+  };
 }
 
 export interface RawPlayerInput {
@@ -166,8 +214,7 @@ function createPlayer(clubId: string | null, raw: RawPlayerInput, leagueId = 'tr
   const pot = raw.pot ?? Math.min(94, raw.age <= 22 ? raw.ovr + 7 : raw.age <= 25 ? raw.ovr + 3 : raw.ovr);
   const marketValue = calcMarketValue(raw.ovr, raw.age, pot);
   const wage = calcWeeklyWage(raw.ovr, marketValue);
-  const leagueLabel =
-    leagueId === 'tr-1-lig' ? 'TFF 1. Lig' : leagueId === 'tr-2-lig' ? 'TFF 2. Lig' : 'Süper Lig';
+  const leagueLabel = getLeagueName(leagueId);
   return {
     id,
     name: raw.name,
@@ -211,7 +258,7 @@ export function autoSelectLineup(
   clubPlayers: Player[],
   formation: FormationName
 ): { startingXIIds: string[]; benchIds: string[] } {
-  const slots = FORMATIONS[formation];
+  const slots = FORMATIONS[formation] ?? FORMATIONS['4-2-3-1'];
   const eligible = clubPlayers
     .filter((p) => p.injuryWeeks === 0 && p.suspendedMatches === 0)
     .sort((a, b) => b.overall * (b.condition / 100) - a.overall * (a.condition / 100));
@@ -1119,7 +1166,11 @@ export function buildInitialSuperLigData(): {
   pSeq = 1;
   const clubs: Record<string, Club> = {};
   const players: Record<string, Player> = {};
-  const allSeeds: RawClubSeed[] = [...RAW_CLUBS, ...LOWER_LEAGUE_CLUB_SEEDS];
+  const allSeeds: RawClubSeed[] = [
+    ...RAW_CLUBS,
+    ...LOWER_LEAGUE_CLUB_SEEDS,
+    ...EUROPEAN_LEAGUE_CLUB_SEEDS,
+  ];
 
   for (const seed of allSeeds) {
     const seedLeagueId = seed.leagueId ?? 'tr-super-lig';

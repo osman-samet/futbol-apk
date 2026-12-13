@@ -74,7 +74,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const careerTrophies = allTrophies.filter(
     (t) => t.wonByUser || (t.wonByUser === undefined && t.clubId === club.id)
   );
-  const trainedThisWeek = state.lastTrainingWeek === state.currentWeek;
+  const activeTrainingProgram = state.activeTrainingProgram ?? null;
+  const isUclNext = dueCupMatch?.competition === 'champions_league';
 
   const leaguePlayers = useMemo(() => {
     return Object.values(state.players).filter((p) => {
@@ -198,7 +199,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <div className="flex items-center gap-3">
                 <ClubCrest club={oppClub} size={40} />
                 <div>
-                  <div className={`text-[11px] font-semibold ${isCupNext ? 'text-amber-300' : 'text-slate-400'}`}>
+                  <div
+                    className={`text-[11px] font-semibold ${
+                      isCupNext ? (isUclNext ? 'text-sky-300' : 'text-amber-300') : 'text-slate-400'
+                    }`}
+                  >
                     {isCupNext
                       ? nextFixture.cupRoundLabel
                       : nextFixture.homeClubId === club.id
@@ -216,7 +221,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 onClick={() => onNavigate('match-center')}
                 disabled={state.isSacked}
                 className={`px-5 py-3 rounded-xl text-white text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50 ${
-                  isCupNext ? 'bg-amber-600 hover:bg-amber-500' : 'bg-emerald-600 hover:bg-emerald-500'
+                  isCupNext
+                    ? isUclNext
+                      ? 'bg-sky-600 hover:bg-sky-500'
+                      : 'bg-amber-600 hover:bg-amber-500'
+                    : 'bg-emerald-600 hover:bg-emerald-500'
                 }`}
               >
                 <Play className="w-4 h-4 fill-current" />
@@ -254,7 +263,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   Diğer Takımlardan Teknik Direktörlük Teklifleri
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Sezon başarınıza göre Türkiye liglerinden kulüpler yeni sezonda takımın başına geçmenizi istiyor.
+                  Sezon başarınıza göre Türkiye ve Avrupa liglerinden kulüpler yeni sezonda takımın başına geçmenizi istiyor.
                 </p>
               </div>
             </div>
@@ -419,7 +428,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <Dumbbell className="w-5 h-5 text-emerald-300 mb-2" />
               <div className="text-sm font-semibold text-white">Antrenman</div>
               <div className="text-xs text-slate-400">
-                {trainedThisWeek ? 'Bu hafta tamam' : 'Hazır'}
+                {activeTrainingProgram
+                  ? `${activeTrainingProgram.remainingMatches}/${activeTrainingProgram.totalMatches} maç kaldı`
+                  : 'Program hazır'}
               </div>
             </button>
             <button
@@ -574,7 +585,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </div>
             ) : (
               <p className="text-xs text-slate-400">
-                Henüz kupa kazanılmadı. {getLeagueShortName(state.leagueId)}, Türkiye Kupası ve Süper Kupa şampiyonlukları burada sergilenir.
+                Henüz kupa kazanılmadı. {getLeagueShortName(state.leagueId)}, UEFA Şampiyonlar Ligi, Türkiye Kupası ve Süper Kupa şampiyonlukları burada sergilenir.
               </p>
             )}
           </div>

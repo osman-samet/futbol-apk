@@ -90,6 +90,10 @@ export interface Player {
   trainingFocus?: TrainingFocus;
   trainingXp?: number;
   seasonTrainingGains?: number;
+  trainingTargetPosition?: Position | null;
+  trainingPositionProgress?: number;
+  isRegen?: boolean;
+  retiredLegendFrom?: string;
 }
 
 export interface Tactics {
@@ -185,7 +189,7 @@ export interface MatchPlayerRating {
   redCard: boolean;
 }
 
-export type CompetitionType = 'league' | 'turkish_cup' | 'super_cup';
+export type CompetitionType = 'league' | 'turkish_cup' | 'super_cup' | 'champions_league';
 
 export interface Fixture {
   id: string;
@@ -252,7 +256,7 @@ export interface SeasonHistoryEntry {
   topScorerName: string;
   topScorerGoals: number;
   prizeMoney: number;
-  outcome: 'Şampiyon' | 'Üst Lige Yükseldi' | 'Avrupa Kupası' | 'Hedef Tamamlandı' | 'Orta Sıra' | 'Küme Düştü' | 'Görevden Alındı';
+  outcome: 'Şampiyon' | 'Şampiyonlar Ligi' | 'Üst Lige Yükseldi' | 'Avrupa Kupası' | 'Hedef Tamamlandı' | 'Orta Sıra' | 'Küme Düştü' | 'Görevden Alındı';
 }
 
 export interface LeagueConfig {
@@ -290,11 +294,25 @@ export interface TrophyRecord {
     | 'TFF 2. Lig Beyaz Grup'
     | 'TFF 2. Lig Kırmızı Grup'
     | 'TFF 2. Lig'
+    | 'Premier League'
+    | 'LaLiga'
+    | 'Serie A'
+    | 'Bundesliga'
+    | 'Ligue 1'
     | 'Türkiye Kupası'
-    | 'TFF Süper Kupa';
+    | 'TFF Süper Kupa'
+    | 'UEFA Şampiyonlar Ligi';
   clubId: string;
   clubName: string;
   wonByUser?: boolean;
+}
+
+export interface ActiveTrainingProgram {
+  teamFocus: TeamTrainingFocus;
+  intensity: TrainingIntensity;
+  totalMatches: 3 | 4;
+  remainingMatches: number;
+  startedAtWeek: number;
 }
 
 export interface CareerState {
@@ -318,6 +336,8 @@ export interface CareerState {
   managerJobOffers?: ManagerJobOffer[];
   teamTrainingFocus?: TeamTrainingFocus;
   trainingIntensity?: TrainingIntensity;
+  trainingDurationChoice?: 3 | 4;
+  activeTrainingProgram?: ActiveTrainingProgram | null;
   lastTrainingWeek?: number;
   lastTrainingReport?: string[];
   isSacked: boolean;

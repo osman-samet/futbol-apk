@@ -56,12 +56,10 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
   const userClub = state.clubs[state.userClubId];
   const [search, setSearch] = useState('');
   const [pos, setPos] = useState<'ALL' | Position>('ALL');
-  const [leagueFilter, setLeagueFilter] = useState<
-    'ALL' | 'tr-super-lig' | 'tr-1-lig' | 'tr-2-lig-all' | 'tr-2-lig-beyaz' | 'tr-2-lig-kirmizi'
-  >('ALL');
+  const [leagueFilter, setLeagueFilter] = useState<string>('ALL');
   const [minOvr, setMinOvr] = useState(55);
   const [maxAge, setMaxAge] = useState(39);
-  const [maxValMillions, setMaxValMillions] = useState(50);
+  const [maxValMillions, setMaxValMillions] = useState(150);
   const [statusFilter, setStatusFilter] = useState<'all' | 'listed' | 'loan' | 'free'>('all');
 
   const [bidPlayer, setBidPlayer] = useState<Player | null>(initialTargetPlayer);
@@ -99,6 +97,16 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
           if (!pClub) return false;
           if (leagueFilter === 'tr-2-lig-all') {
             if (pClub.leagueId !== 'tr-2-lig-beyaz' && pClub.leagueId !== 'tr-2-lig-kirmizi') {
+              return false;
+            }
+          } else if (leagueFilter === 'euro-all') {
+            if (
+              pClub.leagueId !== 'en-premier-league' &&
+              pClub.leagueId !== 'es-la-liga' &&
+              pClub.leagueId !== 'it-serie-a' &&
+              pClub.leagueId !== 'de-bundesliga' &&
+              pClub.leagueId !== 'fr-ligue-1'
+            ) {
               return false;
             }
           } else if (pClub.leagueId !== leagueFilter) {
@@ -234,15 +242,21 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
 
             <select
               value={leagueFilter}
-              onChange={(e) => setLeagueFilter(e.target.value as typeof leagueFilter)}
+              onChange={(e) => setLeagueFilter(e.target.value)}
               className="px-3 py-2 rounded-lg bg-[#080d1a] border border-white/10 text-xs text-white"
             >
-              <option value="ALL">Tüm Ligler (74 Kulüp)</option>
+              <option value="ALL">Tüm Ligler (170 Kulüp)</option>
               <option value="tr-super-lig">Süper Lig (18)</option>
               <option value="tr-1-lig">TFF 1. Lig (20)</option>
-              <option value="tr-2-lig-all">TFF 2. Lig (Beyaz & Kırmızı)</option>
+              <option value="tr-2-lig-all">TFF 2. Lig (Beyaz &amp; Kırmızı)</option>
               <option value="tr-2-lig-beyaz">2. Lig Beyaz Grup (18)</option>
               <option value="tr-2-lig-kirmizi">2. Lig Kırmızı Grup (18)</option>
+              <option value="euro-all">Tüm Avrupa Ligleri (96)</option>
+              <option value="en-premier-league">Premier League (20)</option>
+              <option value="es-la-liga">LaLiga (20)</option>
+              <option value="it-serie-a">Serie A (20)</option>
+              <option value="de-bundesliga">Bundesliga (18)</option>
+              <option value="fr-ligue-1">Ligue 1 (18)</option>
             </select>
 
             <select
@@ -296,7 +310,7 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
                 <input
                   type="range"
                   min={1}
-                  max={50}
+                  max={150}
                   value={maxValMillions}
                   onChange={(e) => setMaxValMillions(Number(e.target.value))}
                   className="w-1/2 accent-sky-500"
@@ -656,7 +670,7 @@ export const TransferMarketScreen: React.FC<TransferMarketScreenProps> = ({
         <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold text-white">Son Transfer Hareketleri</h2>
-            <span className="text-[11px] text-slate-400">Türkiye ligleri (74 kulüp)</span>
+            <span className="text-[11px] text-slate-400">Türkiye &amp; Avrupa ligleri (170 kulüp)</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {leagueTransferNews.map((item) => (

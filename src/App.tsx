@@ -32,8 +32,10 @@ import {
   createSeasonCupFixtures,
   generateOfferForOwnPlayer,
   getDueCupMatchForUser,
+  getLeagueTotalWeeks,
   negotiateIncomingOffer,
-  runWeeklyTrainingSession,
+  retirePlayerToYouth,
+  startTrainingProgram,
   startNextSeason,
 } from './engine/seasonEngine';
 import { ClubSelectScreen } from './screens/ClubSelectScreen';
@@ -64,6 +66,7 @@ import {
   CareerState,
   Fixture,
   Player,
+  Position,
   ScreenId,
   Tactics,
   TeamTrainingFocus,
@@ -105,7 +108,7 @@ function normalizeLoadedCareer(loaded: CareerState): CareerState {
     cur = {
       ...cur,
       leagueId: actualUserLeague,
-      totalWeeks: actualUserLeague === 'tr-1-lig' ? 38 : 34,
+      totalWeeks: getLeagueTotalWeeks(actualUserLeague),
     };
   }
   return cur;
@@ -732,8 +735,39 @@ export default function App() {
     });
   };
 
-  const handleRunWeeklyTraining = () => {
-    setCareer((prev) => (prev ? runWeeklyTrainingSession(prev) : prev));
+  const handleUpdatePlayerTrainingPosition = (playerId: string, targetPosition: Position | null) => {
+    setCareer((prev) => {
+      if (!prev || !prev.players[playerId]) return prev;
+      const player = prev.players[playerId];
+      if (player.position === 'GK' || targetPosition === 'GK') return prev;
+      const cleanTarget = targetPosition && targetPosition !== player.position ? targetPosition : null;
+      return {
+        ...prev,
+        players: {
+          ...prev.players,
+          [playerId]: {
+            ...player,
+            trainingTargetPosition: cleanTarget,
+            trainingPositionProgress: cleanTarget === player.trainingTargetPosition ? (player.trainingPositionProgress ?? 0) : 0,
+          },
+        },
+      };
+    });
+  };
+
+  const handleStartTrainingProgram = (durationMatches: 3 | 4) => {
+    setCareer((prev) => (prev ? startTrainingProgram(prev, durationMatches) : prev));
+  };
+
+  const handleRetirePlayer = (playerId: string) => {
+    setCareer((prev) => {
+      if (!prev) return prev;
+      const updated = retirePlayerToYouth(prev, playerId);
+      if (updated.players[playerId]) {
+        setProfilePlayer(updated.players[playerId]);
+      }
+      return updated;
+    });
   };
 
   const handleMarkAllNewsRead = () => {
@@ -822,12 +856,12 @@ export default function App() {
       </aside>
 
       {/* Main Content Shell */}
-      <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-6">
+      <div className="flex-1 flex flex-col min-w-0 pb-safe-nav lg:pb-6">
         {/* Clean 3-Zone Top Bar */}
-        <header className="sticky top-0 z-30 h-14 bg-[#080d1a]/90 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <FootballLogo size={30} className="shrink-0" />
-            <span className="font-display text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
+        <header className="sticky top-0 z-30 h-14 bg-[#080d1a]/95 backdrop-blur-md border-b border-white/10 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <FootballLogo size={28} className="shrink-0" />
+            <span className="font-display text-sm sm:text-lg font-extrabold tracking-tight text-white truncate">
               FUTBOL MENAJERİ 2026
             </span>
           </div>
@@ -847,7 +881,7 @@ export default function App() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {!isOnline && (
               <span className="inline-flex items-center gap-1 text-[11px] text-amber-300 mr-1">
                 <WifiOff className="w-3.5 h-3.5" />
@@ -856,8 +890,12 @@ export default function App() {
             )}
             <button
               onClick={() => navigate('match-center')}
-              className={`px-3.5 py-1.5 rounded-lg text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                dueCupMatch ? 'bg-amber-600 hover:bg-amber-500' : 'bg-emerald-600 hover:bg-emerald-500'
+              className={`px-2.5 sm:px-3.5 py-1.5 rounded-lg text-white text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 max-w-[138px] sm:max-w-none truncate cursor-pointer ${
+                dueCupMatch
+                  ? dueCupMatch.competition === 'champions_league'
+                    ? 'bg-sky-600 hover:bg-sky-500'
+                    : 'bg-amber-600 hover:bg-amber-500'
+                  : 'bg-emerald-600 hover:bg-emerald-500'
               }`}
             >
               {dueCupMatch
@@ -869,7 +907,7 @@ export default function App() {
             <button
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Menüyü aç"
-              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg bg-[#0F172A] border border-white/10 text-white cursor-pointer"
+              className="lg:hidden min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-[#0F172A] border border-white/10 text-white cursor-pointer"
             >
               <Menu className="w-4 h-4" />
             </button>
@@ -910,7 +948,8 @@ export default function App() {
               state={career}
               onUpdateTrainingSettings={handleUpdateTrainingSettings}
               onUpdatePlayerFocus={handleUpdatePlayerTrainingFocus}
-              onRunWeeklyTraining={handleRunWeeklyTraining}
+              onUpdatePlayerTargetPosition={handleUpdatePlayerTrainingPosition}
+              onStartTrainingProgram={handleStartTrainingProgram}
               onSelectPlayer={setProfilePlayer}
             />
           )}
@@ -957,8 +996,8 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Bottom Thumb Bar (<= 64px height) */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-[#0B1222]/95 backdrop-blur-md border-t border-white/10 grid grid-cols-5">
+      {/* Mobile Bottom Thumb Bar (safe-area aware so it never collides with Android bar) */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 min-h-[60px] bottom-nav-safe bg-[#0B1222]/95 backdrop-blur-md border-t border-white/10 grid grid-cols-5">
         {[
           { id: 'home' as ScreenId, label: 'Ana', icon: Home },
           { id: 'squad' as ScreenId, label: 'Kadro', icon: Users },
@@ -972,12 +1011,12 @@ export default function App() {
             <button
               key={tab.id}
               onClick={() => navigate(tab.id)}
-              className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-1 py-1.5 cursor-pointer ${
                 active ? 'text-emerald-400' : 'text-slate-400'
               }`}
             >
               <Icon className="w-5 h-5" />
-              <span className="text-[10px] font-medium">{tab.label}</span>
+              <span className="text-[10px] font-medium leading-none">{tab.label}</span>
             </button>
           );
         })}
@@ -1174,6 +1213,7 @@ export default function App() {
           onToggleTransferList={handleToggleTransferList}
           onToggleLoanList={handleToggleLoanList}
           onRenewContract={handleRenewContract}
+          onRetirePlayer={handleRetirePlayer}
           onOpenTransferModal={(p) => {
             setTransferTarget(p);
             setScreen('transfers');

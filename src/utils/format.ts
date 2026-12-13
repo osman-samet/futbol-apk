@@ -55,6 +55,18 @@ export function getLeagueName(leagueId: string): string {
       return 'TFF 2. Lig Kırmızı Grup';
     case 'tr-2-lig':
       return 'TFF 2. Lig';
+    case 'en-premier-league':
+      return 'Premier League';
+    case 'es-la-liga':
+      return 'LaLiga';
+    case 'it-serie-a':
+      return 'Serie A';
+    case 'de-bundesliga':
+      return 'Bundesliga';
+    case 'fr-ligue-1':
+      return 'Ligue 1';
+    case 'uefa-champions-league':
+      return 'UEFA Şampiyonlar Ligi';
     default:
       return 'Türkiye Süper Lig';
   }
@@ -72,6 +84,18 @@ export function getLeagueShortName(leagueId: string): string {
       return '2. Lig Kırmızı';
     case 'tr-2-lig':
       return '2. Lig';
+    case 'en-premier-league':
+      return 'Premier League';
+    case 'es-la-liga':
+      return 'LaLiga';
+    case 'it-serie-a':
+      return 'Serie A';
+    case 'de-bundesliga':
+      return 'Bundesliga';
+    case 'fr-ligue-1':
+      return 'Ligue 1';
+    case 'uefa-champions-league':
+      return 'Şamp. Ligi';
     default:
       return 'Süper Lig';
   }

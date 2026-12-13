@@ -232,8 +232,13 @@ export const SquadScreen: React.FC<SquadScreenProps> = ({
                             <span className="text-slate-500">Kadro Dışı</span>
                           )}
                         </td>
-                        <td className={`py-3 px-3 font-bold ${positionTextColor(p.position)}`}>
+                        <td className={`py-3 px-3 font-bold whitespace-nowrap ${positionTextColor(p.position)}`}>
                           {formatPositionTr(p.position)}
+                          {p.secondaryPositions && p.secondaryPositions.length > 0 && (
+                            <span className="text-[10px] text-slate-400 font-normal">
+                              /{p.secondaryPositions.map(formatPositionTr).join('/')}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-3">
                           <button
@@ -246,6 +251,7 @@ export const SquadScreen: React.FC<SquadScreenProps> = ({
                             </div>
                             <div className="text-[11px] text-slate-400">
                               {p.nationality}
+                              {p.isRegen ? ' · Gençleşen' : ''}
                               {p.isAcademyProspect ? ' · Altyapı' : ''}
                               {p.isTransferListed ? ' · Satılık' : ''}
                             </div>

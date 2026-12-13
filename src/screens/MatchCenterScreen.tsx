@@ -188,7 +188,13 @@ export const MatchCenterScreen: React.FC<MatchCenterScreenProps> = ({
       <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-5 sm:p-6">
         <div className="flex items-center justify-between text-xs text-slate-400 mb-5">
           {isCupMatch ? (
-            <span className="text-amber-300 font-semibold">
+            <span
+              className={
+                fixture.competition === 'champions_league'
+                  ? 'text-sky-300 font-semibold'
+                  : 'text-amber-300 font-semibold'
+              }
+            >
               {fixture.cupRoundLabel || 'Kupa Maçı'} · {homeClub.stadium}
             </span>
           ) : (

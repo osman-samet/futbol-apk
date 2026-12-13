@@ -22,9 +22,7 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
   onClearAllSaves,
 }) => {
   const initialData = useMemo(() => buildInitialSuperLigData(), []);
-  const [selectedLeague, setSelectedLeague] = useState<
-    'tr-super-lig' | 'tr-1-lig' | 'tr-2-lig-beyaz' | 'tr-2-lig-kirmizi'
-  >('tr-super-lig');
+  const [selectedLeague, setSelectedLeague] = useState<string>('tr-super-lig');
   const clubList = useMemo(
     () =>
       Object.values(initialData.clubs)
@@ -43,9 +41,7 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
   const [search, setSearch] = useState('');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
-  const handleSelectLeague = (
-    leagueId: 'tr-super-lig' | 'tr-1-lig' | 'tr-2-lig-beyaz' | 'tr-2-lig-kirmizi'
-  ) => {
+  const handleSelectLeague = (leagueId: string) => {
     setSelectedLeague(leagueId);
     const firstInLeague = Object.values(initialData.clubs)
       .filter((c) => c.leagueId === leagueId)
@@ -87,7 +83,7 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
             <FootballLogo size={54} className="shrink-0 shadow-lg shadow-emerald-950/50" />
             <div>
               <div className="text-xs text-emerald-400 font-semibold tracking-wide">
-                2026-27 TÜRKİYE LİGLERİ KARİYER MODU · SÜPER LİG, 1. LİG & 2. LİG
+                2026-27 KARİYER MODU · TÜRKİYE &amp; AVRUPA LİGLERİ · ŞAMPİYONLAR LİGİ
               </div>
               <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
                 FUTBOL MENAJERİ 2026
@@ -95,7 +91,7 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
             </div>
           </div>
           <p className="text-sm text-slate-300 max-w-2xl">
-            Süper Lig, TFF 1. Lig ve TFF 2. Lig Beyaz / Kırmızı gruplarındaki 74 kulüpten birinin başına geç, kadronu yönet, üst lige çık veya şampiyonluk mücadelesi ver.
+            Süper Lig, 1. Lig, 2. Lig ile Premier League, LaLiga, Serie A, Bundesliga ve Ligue 1 dahil 170 kulüpten birinin başına geç; kadronu kur, Şampiyonlar Ligi ve ulusal kupalar için mücadele et.
           </p>
         </div>
       </div>
@@ -175,25 +171,48 @@ export const ClubSelectScreen: React.FC<ClubSelectScreenProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: League Tabs + 18 Clubs Grid */}
           <div className="lg:col-span-7 space-y-4">
-            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#0F172A] border border-white/10 rounded-xl w-fit">
-              {[
-                { id: 'tr-super-lig' as const, label: 'Süper Lig (18)' },
-                { id: 'tr-1-lig' as const, label: 'TFF 1. Lig (20)' },
-                { id: 'tr-2-lig-beyaz' as const, label: '2. Lig Beyaz (18)' },
-                { id: 'tr-2-lig-kirmizi' as const, label: '2. Lig Kırmızı (18)' },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => handleSelectLeague(tab.id)}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    selectedLeague === tab.id
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#0F172A] border border-white/10 rounded-xl w-fit">
+                {[
+                  { id: 'tr-super-lig', label: 'Süper Lig (18)' },
+                  { id: 'tr-1-lig', label: 'TFF 1. Lig (20)' },
+                  { id: 'tr-2-lig-beyaz', label: '2. Lig Beyaz (18)' },
+                  { id: 'tr-2-lig-kirmizi', label: '2. Lig Kırmızı (18)' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => handleSelectLeague(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      selectedLeague === tab.id
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#0F172A] border border-white/10 rounded-xl w-fit">
+                {[
+                  { id: 'en-premier-league', label: 'Premier League (20)' },
+                  { id: 'es-la-liga', label: 'LaLiga (20)' },
+                  { id: 'it-serie-a', label: 'Serie A (20)' },
+                  { id: 'de-bundesliga', label: 'Bundesliga (18)' },
+                  { id: 'fr-ligue-1', label: 'Ligue 1 (18)' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => handleSelectLeague(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      selectedLeague === tab.id
+                        ? 'bg-sky-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

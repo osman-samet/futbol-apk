@@ -195,7 +195,7 @@ export const FinancesScreen: React.FC<FinancesScreenProps> = ({
               </div>
             ) : (
               <p className="text-xs text-slate-400">
-                Bu kulüple henüz kupa kazanılmadı. Lig şampiyonluğu, Türkiye Kupası veya Süper Kupa kazanarak müzeyi doldurun.
+                Bu kulüple henüz kupa kazanılmadı. Lig şampiyonluğu, UEFA Şampiyonlar Ligi, Türkiye Kupası veya Süper Kupa kazanarak müzeyi doldurun.
               </p>
             )}
           </div>

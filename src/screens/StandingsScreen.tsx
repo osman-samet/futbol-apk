@@ -19,6 +19,14 @@ export const StandingsScreen: React.FC<StandingsScreenProps> = ({ state, standin
 
   const isSuperLig = viewLeagueId === 'tr-super-lig';
   const is1Lig = viewLeagueId === 'tr-1-lig';
+  const isEuro =
+    viewLeagueId === 'en-premier-league' ||
+    viewLeagueId === 'es-la-liga' ||
+    viewLeagueId === 'it-serie-a' ||
+    viewLeagueId === 'de-bundesliga' ||
+    viewLeagueId === 'fr-ligue-1';
+  const uclCut = viewLeagueId === 'fr-ligue-1' ? 2 : 3;
+  const totalTeams = displayedStandings.length || 18;
 
   return (
     <div className="space-y-5">
@@ -32,23 +40,44 @@ export const StandingsScreen: React.FC<StandingsScreenProps> = ({ state, standin
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F172A] border border-white/10 rounded-xl self-start">
-          {[
-            { id: 'tr-super-lig', label: 'Süper Lig' },
-            { id: 'tr-1-lig', label: 'TFF 1. Lig' },
-            { id: 'tr-2-lig-beyaz', label: '2. Lig Beyaz' },
-            { id: 'tr-2-lig-kirmizi', label: '2. Lig Kırmızı' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setViewLeagueId(tab.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-                viewLeagueId === tab.id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="space-y-1.5 self-start">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F172A] border border-white/10 rounded-xl">
+            {[
+              { id: 'tr-super-lig', label: 'Süper Lig' },
+              { id: 'tr-1-lig', label: 'TFF 1. Lig' },
+              { id: 'tr-2-lig-beyaz', label: '2. Lig Beyaz' },
+              { id: 'tr-2-lig-kirmizi', label: '2. Lig Kırmızı' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setViewLeagueId(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                  viewLeagueId === tab.id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0F172A] border border-white/10 rounded-xl">
+            {[
+              { id: 'en-premier-league', label: 'Premier League' },
+              { id: 'es-la-liga', label: 'LaLiga' },
+              { id: 'it-serie-a', label: 'Serie A' },
+              { id: 'de-bundesliga', label: 'Bundesliga' },
+              { id: 'fr-ligue-1', label: 'Ligue 1' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setViewLeagueId(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                  viewLeagueId === tab.id ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -58,11 +87,7 @@ export const StandingsScreen: React.FC<StandingsScreenProps> = ({ state, standin
           <>
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
-              <span>1. Şampiyonlar Ligi (Direkt)</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-sm bg-sky-500 inline-block" />
-              <span>2. Şampiyonlar Ligi Elemeleri</span>
+              <span>1-2. UEFA Şampiyonlar Ligi</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block" />
@@ -71,6 +96,21 @@ export const StandingsScreen: React.FC<StandingsScreenProps> = ({ state, standin
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" />
               <span>16-18. TFF 1. Lig&apos;e Düşme Hattı</span>
+            </div>
+          </>
+        ) : isEuro ? (
+          <>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
+              <span>1-{uclCut}. UEFA Şampiyonlar Ligi</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-sky-500 inline-block" />
+              <span>{uclCut + 1}-6. UEFA Avrupa / Konferans Ligi</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" />
+              <span>{totalTeams - 2}-{totalTeams}. Küme Düşme Hattı</span>
             </div>
           </>
         ) : is1Lig ? (
@@ -128,10 +168,13 @@ export const StandingsScreen: React.FC<StandingsScreenProps> = ({ state, standin
 
                 let zoneColor = 'text-slate-400';
                 if (isSuperLig) {
-                  if (rank === 1) zoneColor = 'text-emerald-400';
-                  else if (rank === 2) zoneColor = 'text-sky-400';
+                  if (rank <= 2) zoneColor = 'text-emerald-400';
                   else if (rank <= 4) zoneColor = 'text-amber-400';
                   else if (rank >= 16) zoneColor = 'text-rose-400';
+                } else if (isEuro) {
+                  if (rank <= uclCut) zoneColor = 'text-emerald-400';
+                  else if (rank <= 6) zoneColor = 'text-sky-400';
+                  else if (rank > totalTeams - 3) zoneColor = 'text-rose-400';
                 } else if (is1Lig) {
                   if (rank <= 3) zoneColor = 'text-emerald-400';
                   else if (rank <= 7) zoneColor = 'text-amber-400';
